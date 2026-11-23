@@ -2,76 +2,113 @@
  * BLBS-Events – app.js
  * Modul-133-Projektarbeit
  *
- * Reine clientseitige jQuery-Applikation.
+ * Reine clientseitige jQuery-Applikation (HTML5 / CSS3 / JavaScript, kein PHP).
  * Benötigte Bibliotheken (via CDN, Reihenfolge in index.html):
  *   1. jQuery 3.7.1 (full, min)
  *   2. Bootstrap 5.3.3 JS Bundle
- *   3. js/config.js  (enthält CONFIG.EVENTFROG_API_KEY)
+ *   3. js/config.js  (enthält CONFIG.EVENTFROG_API_KEY – optional, nur lokal)
  *
- * APIs:
- *   - Ortssuche:     https://api3.geo.admin.ch/rest/services/api/SearchServer
- *   - Events:        Eventfrog Public API / data.bs.ch (Open Data BS)
- *   - ÖV-Fahrplan:  https://transport.opendata.ch/v1/connections
+ * Verwendete APIs:
+ *   API 1 – Ortssuche:   https://api3.geo.admin.ch/rest/services/api/SearchServer
+ *   API 2 – Events:      https://api.eventfrog.net/api/v1/event  (mit Key)
+ *                        https://data.bs.ch/api/explore/v2.1/... (Fallback ohne Key)
+ *   API 3 – ÖV-Fahrplan: https://transport.opendata.ch/v1/connections
+ *
+ * Erfüllte Kompetenzen: C1, C2, C5–C12, C14, C16–C18
  *
  * @author  [Dein Name]
- * @version 0.1.0 – Grundgerüst (TODO-Skelette, noch ohne fertige API-Logik)
+ * @version 1.0.0 – vollständige Implementierung
  */
 
 'use strict';
 
 // ===========================================================================
-// GLOBALER ZUSTAND (State)
+// SICHERER API-KEY-ZUGRIFF (C14: Sicherheit / Konfiguration)
+// ---------------------------------------------------------------------------
+// Funktioniert sowohl lokal mit js/config.js als auch auf GitHub Pages ohne
+// config.js – in diesem Fall wird der Fallback (Open Data BS) verwendet.
+// ===========================================================================
+
+/**
+ * Eventfrog-API-Key aus der lokalen config.js.
+ * Leer (""), wenn CONFIG nicht vorhanden oder Platzhalter-Wert eingetragen.
+ * @type {string}
+ */
+const apiKey = (
+  typeof CONFIG !== 'undefined' &&
+  CONFIG.EVENTFROG_API_KEY &&
+  CONFIG.EVENTFROG_API_KEY !== 'DEIN_API_KEY_HIER'
+) ? CONFIG.EVENTFROG_API_KEY : '';
+
+
+// ===========================================================================
+// GLOBALER ZUSTAND (State) – C9: Zustandsverwaltung
 // ===========================================================================
 
 /**
  * Zentrales State-Objekt der Applikation.
  * Wird bei jeder Suche aktualisiert und im localStorage persistiert.
+ *
+ * @type {{
+ *   lastQuery:   string,
+ *   searchLat:   number|null,
+ *   searchLng:   number|null,
+ *   locationLabel: string,
+ *   radius:      number,
+ *   category:    string,
+ *   lastSearchAt: string|null,
+ *   events:      Array<Object>,
+ *   currentEvent: Object|null,
+ *   bookmarks:   Array<string>
+ * }}
  */
 let appState = {
-  /** Zuletzt gesuchter Ort (Freitext) */
+  /** Zuletzt gesuchter Ort (Freitext, für ÖV-Suche als Abfahrtsort) */
   lastQuery: '',
-  /** Breitengrad des gesuchten Orts */
+  /** Breitengrad des gesuchten Orts (WGS84) */
   searchLat: null,
-  /** Längengrad des gesuchten Orts */
+  /** Längengrad des gesuchten Orts (WGS84) */
   searchLng: null,
+  /** Lesbare Ortsbezeichnung (aus Geo-API, HTML-Tags entfernt) */
+  locationLabel: '',
   /** Gewählter Suchradius in km */
   radius: 10,
   /** Gewählte Kategorie ('all' | 'markets' | 'concerts' | 'culture') */
   category: 'all',
-  /** Zuletzt geladene Event-Objekte (Array) */
+  /** ISO-Zeitstempel der letzten erfolgreichen Suche */
+  lastSearchAt: null,
+  /** Zuletzt geladene Event-Objekte (nicht persistiert – zu gross) */
   events: [],
-  /** Aktuell angezeigtes Event-Objekt (oder null) */
+  /** Aktuell angezeigtes Event-Objekt */
   currentEvent: null,
-  /** Gemerkte Event-IDs (Set, wird in localStorage als Array serialisiert) */
+  /** Gemerkte Event-IDs als String-Array (wird in localStorage gespeichert) */
   bookmarks: []
 };
 
-/** localStorage-Schlüssel für den persistierten State */
+/** localStorage-Schlüssel */
 const STORAGE_KEY = 'blbsEventsState';
 
+
 // ===========================================================================
-// DOCUMENT READY
+// DOCUMENT READY – C1: Seiteninitialisierung
 // ===========================================================================
 
 $(document).ready(function () {
 
-  // -------------------------------------------------------------------------
-  // Applikation initialisieren
-  // -------------------------------------------------------------------------
+  // App initialisieren (State aus localStorage laden, letzte Suche wiederholen)
   initApp();
 
   // -------------------------------------------------------------------------
-  // EVENT HANDLER: Suchformular abschicken
+  // EVENT HANDLER: Suchformular abschicken (C5: Formulare / Validierung)
   // -------------------------------------------------------------------------
-  $('#searchForm').on('submit', function (event) {
-    event.preventDefault(); // Standard-Formular-Absenden verhindern
+  $('#searchForm').on('submit', function (e) {
+    e.preventDefault();
 
-    // Eingaben auslesen
     const query    = $('#locationInput').val().trim();
     const radius   = parseInt($('#radiusSelect').val(), 10);
     const category = $('#categorySelect').val();
 
-    // Einfache Client-seitige Validierung
+    // Clientseitige Pflichtfeld-Validierung
     if (!query) {
       $('#locationInput').addClass('is-invalid');
       return;
@@ -83,12 +120,13 @@ $(document).ready(function () {
     appState.radius    = radius;
     appState.category  = category;
 
-    // Ergebnis- und Detail-Sektion zurücksetzen
-    $('#detailSection').addClass('d-none');
-    $('#resultsSection').addClass('d-none');
+    // UI zurücksetzen
+    $('#detailSection').hide().addClass('d-none');
+    $('#resultsSection').hide().addClass('d-none');
     $('#eventsContainer').empty();
+    $('#alertBox').addClass('d-none');
 
-    // Ortssuche starten (geo.admin.ch → Koordinaten holen)
+    // Ortssuche starten → Koordinaten holen → Events laden
     searchLocation(query);
   });
 
@@ -96,21 +134,19 @@ $(document).ready(function () {
   // EVENT HANDLER: Zurück-Button (Detail → Ergebnisliste)
   // -------------------------------------------------------------------------
   $('#backToResultsBtn').on('click', function () {
+    // Detail-Sektion mit slideUp ausblenden
     $('#detailSection').slideUp(300, function () {
-      $(this).addClass('d-none').css('display', ''); // Klasse + Inline-Style zurücksetzen
+      $(this).addClass('d-none').css('display', '');
     });
+    // Ergebnisliste wieder einblenden
     $('#resultsSection').removeClass('d-none').hide().fadeIn(400);
   });
 
   // -------------------------------------------------------------------------
-  // EVENT HANDLER: Merklisten-Button in der Navbar
+  // EVENT HANDLER: Merklisten-Button in der Navbar (C11: WebStorage)
   // -------------------------------------------------------------------------
   $('#bookmarkBtn').on('click', function () {
-    // TODO: Merkliste in einem Modal oder einer separaten Ansicht anzeigen
-    showAlert(
-      '<i class="bi bi-bookmark-heart me-2"></i>Merkliste: Funktion noch nicht implementiert.',
-      'info'
-    );
+    showBookmarkModal();
   });
 
   // -------------------------------------------------------------------------
@@ -126,92 +162,108 @@ $(document).ready(function () {
 
 
 // ===========================================================================
-// FUNKTION: initApp
+// FUNKTION: initApp – C1, C9, C11
 // ===========================================================================
 
 /**
- * Initialisiert die Applikation beim ersten Laden der Seite.
- * Stellt den letzten Zustand (Suchfelder, Merkliste) aus dem localStorage wieder her.
+ * Initialisiert die App beim Laden der Seite.
+ * Stellt letzten Zustand (Felder, Merkliste) aus dem localStorage wieder her
+ * und führt die letzte Suche automatisch neu aus, falls ein Suchstand vorhanden.
  */
 function initApp() {
-  // Zustand aus localStorage laden
-  const savedState = loadStateFromStorage();
+  const gespeicherterState = loadStateFromStorage();
 
-  if (savedState) {
-    // Felder wiederherstellen
-    appState = Object.assign(appState, savedState);
+  if (gespeicherterState) {
+    // Gespeicherten Stand in appState übernehmen (events und currentEvent werden ignoriert)
+    appState = Object.assign(appState, gespeicherterState, {
+      events: [],
+      currentEvent: null
+    });
 
+    // Formularfelder wiederherstellen
     if (appState.lastQuery)  $('#locationInput').val(appState.lastQuery);
     if (appState.radius)     $('#radiusSelect').val(appState.radius);
     if (appState.category)   $('#categorySelect').val(appState.category);
+
+    // Letzte Suche automatisch neu ausführen (C11: State-Wiederherstellung)
+    if (appState.lastQuery && appState.searchLat && appState.searchLng) {
+      console.log('[BLBS-Events] Letzte Suche wird wiederholt:', appState.lastQuery);
+      fetchEvents(appState.searchLat, appState.searchLng, appState.radius, appState.category);
+    }
   }
 
   // Merklisten-Badge aktualisieren
   updateBookmarkBadge();
 
-  console.log('[BLBS-Events] App initialisiert. State:', appState);
+  console.log('[BLBS-Events] App initialisiert. API-Key:', apiKey ? 'vorhanden' : 'fehlt → Fallback');
 }
 
 
 // ===========================================================================
-// FUNKTIONEN: State-Persistenz (localStorage)
+// FUNKTIONEN: State-Persistenz im localStorage – C11: WebStorage
 // ===========================================================================
 
 /**
  * Speichert den aktuellen appState im localStorage.
- * Hinweis: Das `events`-Array wird aus Speichergründen NICHT persistiert.
+ * Ausgeschlossen: `events` (zu gross) und `currentEvent`.
  *
- * @param {Object} state - Das zu persistierende State-Objekt.
+ * @param {Object} state – Zu persistierender State.
  */
 function saveStateToStorage(state) {
   try {
-    // Events nicht persistieren (können gross sein)
-    const stateToPersist = Object.assign({}, state, { events: [], currentEvent: null });
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(stateToPersist));
-  } catch (err) {
-    console.warn('[BLBS-Events] localStorage-Speichern fehlgeschlagen:', err);
+    const zuSpeichern = Object.assign({}, state, {
+      events: [],
+      currentEvent: null
+    });
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(zuSpeichern));
+    console.log('[BLBS-Events] State gespeichert:', zuSpeichern);
+  } catch (fehler) {
+    console.warn('[BLBS-Events] localStorage-Speichern fehlgeschlagen:', fehler);
   }
 }
 
 /**
  * Lädt den persistierten State aus dem localStorage.
  *
- * @returns {Object|null} Gespeicherter State oder null, falls nichts vorhanden.
+ * @returns {Object|null} Gespeicherter State oder null.
  */
 function loadStateFromStorage() {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    return raw ? JSON.parse(raw) : null;
-  } catch (err) {
-    console.warn('[BLBS-Events] localStorage-Lesen fehlgeschlagen:', err);
+    const roh = localStorage.getItem(STORAGE_KEY);
+    return roh ? JSON.parse(roh) : null;
+  } catch (fehler) {
+    console.warn('[BLBS-Events] localStorage-Lesen fehlgeschlagen:', fehler);
     return null;
   }
 }
 
 
 // ===========================================================================
-// FUNKTIONEN: UI-Hilfsfunktionen
+// FUNKTIONEN: UI-Hilfsfunktionen – C2, C8
 // ===========================================================================
 
 /**
- * Zeigt eine Bootstrap-Alert-Box mit einer Nachricht an.
- * Versteckt sie nach 8 Sekunden automatisch.
+ * Zeigt eine Bootstrap-Alert-Box mit einer Meldung an.
+ * Wird nach 8 Sekunden automatisch ausgeblendet.
  *
- * @param {string} message - HTML-Inhalt der Nachricht (darf Icons enthalten).
- * @param {string} [type='warning'] - Bootstrap-Alert-Typ ('success'|'danger'|'warning'|'info').
+ * @param {string} meldung – HTML-Inhalt (darf Icons enthalten).
+ * @param {string} [typ='warning'] – Bootstrap-Typ: 'success'|'danger'|'warning'|'info'.
  */
-function showAlert(message, type) {
-  type = type || 'warning';
+function showAlert(meldung, typ) {
+  typ = typ || 'warning';
 
   $('#alertBox')
-    .removeClass()                        // Alle Klassen entfernen
-    .addClass('alert alert-' + type + ' mt-4') // Bootstrap-Klassen setzen
-    .html(message)
+    .removeClass()
+    .addClass('alert alert-' + typ + ' alert-dismissible mt-4')
+    .html(
+      meldung +
+      '<button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Schliessen"></button>'
+    )
     .removeClass('d-none')
     .hide()
     .fadeIn(300);
 
-  // Nach 8 Sekunden automatisch ausblenden
+  // Automatisch ausblenden nach 8 Sekunden
   setTimeout(function () {
     $('#alertBox').fadeOut(400, function () {
       $(this).addClass('d-none');
@@ -222,10 +274,10 @@ function showAlert(message, type) {
 /**
  * Blendet den globalen Lade-Spinner ein oder aus.
  *
- * @param {boolean} isLoading - true = Spinner einblenden, false = ausblenden.
+ * @param {boolean} laedt – true: einblenden, false: ausblenden.
  */
-function toggleLoading(isLoading) {
-  if (isLoading) {
+function toggleLoading(laedt) {
+  if (laedt) {
     $('#loadingSpinner').removeClass('d-none').hide().fadeIn(200);
   } else {
     $('#loadingSpinner').fadeOut(200, function () {
@@ -235,219 +287,459 @@ function toggleLoading(isLoading) {
 }
 
 /**
- * Aktualisiert den Zähler-Badge beim Merklisten-Button in der Navbar.
+ * Aktualisiert den Zähler-Badge im Merklisten-Button der Navbar.
  */
 function updateBookmarkBadge() {
-  const count = appState.bookmarks.length;
+  const anzahl = appState.bookmarks.length;
   const $badge = $('#bookmarkCount');
-
-  if (count > 0) {
-    $badge.text(count).removeClass('d-none');
+  if (anzahl > 0) {
+    $badge.text(anzahl).removeClass('d-none');
   } else {
     $badge.addClass('d-none');
   }
 }
 
+/**
+ * Formatiert einen ISO-Datums-String (z. B. "2026-11-23T18:00:00+01:00")
+ * in ein lesbares deutsches Datum und ggf. Uhrzeit.
+ *
+ * @param {string} isoString – ISO-8601-Datums-String oder leerer Wert.
+ * @returns {string} Formatiertes Datum oder '–' bei ungültigem Wert.
+ */
+function formatDatum(isoString) {
+  if (!isoString) return '–';
+  try {
+    const datum = new Date(isoString);
+    return datum.toLocaleString('de-CH', {
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit'
+    });
+  } catch (e) {
+    return isoString;
+  }
+}
+
+/**
+ * Entfernt HTML-Tags aus einem String (für Ortsbezeichnungen aus der GeoAdmin-API).
+ *
+ * @param {string} html – String mit möglichen HTML-Tags.
+ * @returns {string} Bereinigter Klartext.
+ */
+function htmlTagsEntfernen(html) {
+  return $('<div>').html(html || '').text();
+}
+
 
 // ===========================================================================
-// FUNKTION: searchLocation (API: api3.geo.admin.ch)
+// FUNKTION: searchLocation – API 1 (api3.geo.admin.ch) – C6, C7, C8
 // ===========================================================================
 
 /**
- * Sucht Koordinaten für einen Ortsnamen über die Swisstopo GeoAdmin API.
- * Ruft nach erfolgreichem Fund fetchEvents() auf.
+ * Sucht Koordinaten zu einem Ortsnamen über die Swisstopo GeoAdmin API.
+ * Die API liefert Koordinaten direkt in WGS84 (lat/lon), kein Umrechnen nötig.
  *
- * API-Doku: https://api3.geo.admin.ch/services/sdiservices.html#search
- * Endpunkt: GET https://api3.geo.admin.ch/rest/services/api/SearchServer
- * Parameter:
- *   - searchText: Suchbegriff
- *   - type: locations
- *   - origins: gg25,kantone (Gemeinden + Kantone)
- *   - limit: 1
+ * API-Doku:  https://api3.geo.admin.ch/services/sdiservices.html#search
+ * Endpunkt:  GET https://api3.geo.admin.ch/rest/services/api/SearchServer
+ * Parameter: searchText, type="locations", limit=1
  *
- * Koordinatensystem: LV95 (EPSG:2056) → muss in WGS84 umgerechnet werden!
+ * Nach Erfolg wird fetchEvents() aufgerufen.
  *
- * @param {string} query - Ortsname (z. B. "Liestal", "Basel").
+ * @param {string} query – Ortsname (z. B. "Liestal", "Sissach").
  */
 function searchLocation(query) {
-  toggleLoading(true);
-  $('#alertBox').addClass('d-none'); // Bestehende Alerts ausblenden
+  $('#alertBox').addClass('d-none');
 
-  // TODO: $.ajax-Request an api3.geo.admin.ch implementieren.
-  //
-  // Beispiel-Request:
-  //   $.ajax({
-  //     url: 'https://api3.geo.admin.ch/rest/services/api/SearchServer',
-  //     method: 'GET',
-  //     data: {
-  //       searchText: query,
-  //       type: 'locations',
-  //       origins: 'gg25,kantone',
-  //       limit: 5
-  //     },
-  //     success: function (response) {
-  //       if (!response.results || response.results.length === 0) {
-  //         toggleLoading(false);
-  //         showAlert('Ort «' + query + '» nicht gefunden. Bitte präzisieren.', 'warning');
-  //         return;
-  //       }
-  //
-  //       // Koordinaten auslesen (LV95 → WGS84 umrechnen!)
-  //       const result = response.results[0].attrs;
-  //       // TODO: LV95-Koordinaten (result.y / result.x) nach WGS84 konvertieren.
-  //       //       Hilfsfunktion lv95ToWgs84(east, north) noch zu implementieren.
-  //       const lat = /* WGS84-Breitengrad */;
-  //       const lng = /* WGS84-Längengrad */;
-  //
-  //       appState.searchLat = lat;
-  //       appState.searchLng = lng;
-  //       saveStateToStorage(appState);
-  //
-  //       fetchEvents(lat, lng, appState.radius, appState.category);
-  //     },
-  //     error: function (xhr, status, error) {
-  //       toggleLoading(false);
-  //       showAlert('Fehler bei der Ortssuche: ' + error, 'danger');
-  //     }
-  //   });
+  $.ajax({
+    url: 'https://api3.geo.admin.ch/rest/services/api/SearchServer',
+    method: 'GET',
+    dataType: 'json',
+    data: {
+      searchText: query,
+      type: 'locations',
+      limit: 1
+    },
 
-  // Platzhalter – entfernen, sobald der echte API-Call implementiert ist:
-  console.log('[searchLocation] TODO: API-Call für Ort «' + query + '» implementieren.');
-  toggleLoading(false);
-  showAlert(
-    '<i class="bi bi-exclamation-triangle me-2"></i>' +
-    'searchLocation() ist noch nicht implementiert. Bitte TODO in app.js bearbeiten.',
-    'info'
-  );
+    // beforeSend: Spinner einblenden (C8: Lade-Feedback)
+    beforeSend: function () {
+      toggleLoading(true);
+    },
+
+    // success: Koordinaten extrahieren und Events laden
+    success: function (antwort) {
+      // Prüfen ob Ergebnisse vorhanden
+      if (!antwort.results || antwort.results.length === 0) {
+        showAlert(
+          '<i class="bi bi-geo-alt me-2"></i>' +
+          'Ort «' + $('<div>').text(query).html() + '» wurde nicht gefunden. ' +
+          'Bitte einen Ort in Baselland oder Basel-Stadt eingeben.',
+          'warning'
+        );
+        return;
+      }
+
+      const attrs = antwort.results[0].attrs;
+
+      // GeoAdmin liefert WGS84-Koordinaten direkt als lat/lon
+      const lat   = parseFloat(attrs.lat);
+      const lon   = parseFloat(attrs.lon);
+      // Ortsbezeichnung ohne HTML-Tags
+      const label = htmlTagsEntfernen(attrs.label || query);
+
+      // State aktualisieren
+      appState.searchLat    = lat;
+      appState.searchLng    = lon;
+      appState.locationLabel = label;
+      appState.lastSearchAt = new Date().toISOString();
+
+      console.log('[searchLocation] Ort gefunden:', label, '→ lat:', lat, 'lon:', lon);
+
+      // Events für diesen Standort laden
+      fetchEvents(lat, lon, appState.radius, appState.category);
+    },
+
+    // error: Fehlermeldung anzeigen (C8: Fehlerbehandlung)
+    error: function (xhr, status, fehler) {
+      console.error('[searchLocation] Fehler:', status, fehler);
+      showAlert(
+        '<i class="bi bi-exclamation-triangle me-2"></i>' +
+        'Fehler bei der Ortssuche (' + (xhr.status || status) + '). ' +
+        'Bitte Internetverbindung prüfen und es erneut versuchen.',
+        'danger'
+      );
+    },
+
+    // complete: Spinner ausblenden (immer, auch bei Fehler)
+    complete: function () {
+      toggleLoading(false);
+    }
+  });
 }
 
 
 // ===========================================================================
-// FUNKTION: fetchEvents (API: Eventfrog / data.bs.ch)
+// FUNKTION: fetchEvents – API 2 (Eventfrog / Fallback: data.bs.ch) – C6, C7, C8
 // ===========================================================================
 
 /**
- * Lädt Events aus der Eventfrog Public API (oder Open Data BS) für
- * den gegebenen Standort und filtert nach Radius und Kategorie.
+ * Lädt Events für den gegebenen Standort.
  *
- * API-Key wird aus CONFIG.EVENTFROG_API_KEY (js/config.js) gelesen.
+ * STRATEGIE:
+ *   - Mit API-Key → Eventfrog Public API (api.eventfrog.net)
+ *   - Ohne API-Key → Open Data BS (data.bs.ch) als Fallback
  *
- * @param {number} lat      - WGS84-Breitengrad des Suchzentrums.
- * @param {number} lng      - WGS84-Längengrad des Suchzentrums.
- * @param {number} radius   - Suchradius in km.
- * @param {string} category - Kategorie-Filter ('all'|'markets'|'concerts'|'culture').
+ * Für jeden Event wird die Distanz per calculateDistance() berechnet,
+ * danach wird nach Radius/Kategorie gefiltert und nach Distanz sortiert.
+ * Schliesslich werden die Events per renderEvents() gerendert.
+ *
+ * @param {number} lat      – WGS84-Breitengrad des Suchzentrums.
+ * @param {number} lng      – WGS84-Längengrad des Suchzentrums.
+ * @param {number} radius   – Suchradius in km.
+ * @param {string} category – Kategorie-Filter ('all'|'markets'|'concerts'|'culture').
  */
 function fetchEvents(lat, lng, radius, category) {
-  toggleLoading(true);
 
-  // TODO: $.ajax-Request an Eventfrog-API oder data.bs.ch implementieren.
-  //
-  // Eventfrog-Beispiel:
-  //   const apiKey = CONFIG.EVENTFROG_API_KEY;
-  //   $.ajax({
-  //     url: 'https://eventfrog.ch/api/v1/events',  // <-- echten Endpunkt prüfen!
-  //     method: 'GET',
-  //     headers: { 'Authorization': 'Bearer ' + apiKey },
-  //     data: {
-  //       lat: lat,
-  //       lng: lng,
-  //       radius: radius,
-  //       category: category !== 'all' ? category : undefined,
-  //       limit: 50
-  //     },
-  //     success: function (response) {
-  //       const events = response.data || [];   // Struktur je nach API anpassen!
-  //
-  //       // Distanz für jeden Event berechnen und anhängen
-  //       events.forEach(function (evt) {
-  //         evt.distance = calculateDistance(lat, lng, evt.lat, evt.lng);
-  //       });
-  //
-  //       // Nach Distanz sortieren
-  //       events.sort(function (a, b) { return a.distance - b.distance; });
-  //
-  //       appState.events = events;
-  //       saveStateToStorage(appState);
-  //
-  //       toggleLoading(false);
-  //       renderEvents(events);
-  //     },
-  //     error: function (xhr, status, error) {
-  //       toggleLoading(false);
-  //       showAlert('Fehler beim Laden der Events: ' + error, 'danger');
-  //     }
-  //   });
+  if (apiKey) {
+    // -----------------------------------------------------------------
+    // PFAD A: Eventfrog Public API (wenn API-Key vorhanden)
+    // -----------------------------------------------------------------
+    console.log('[fetchEvents] Eventfrog-API wird verwendet.');
 
-  // Platzhalter – entfernen, sobald der echte API-Call implementiert ist:
-  console.log('[fetchEvents] TODO: API-Call implementieren. lat=' + lat + ' lng=' + lng);
-  toggleLoading(false);
+    $.ajax({
+      url: 'https://api.eventfrog.net/api/v1/event',
+      method: 'GET',
+      dataType: 'json',
+      headers: {
+        'Authorization': 'Bearer ' + apiKey
+      },
+      data: {
+        r:   radius,
+        lat: lat,
+        lng: lng
+      },
+
+      beforeSend: function () {
+        toggleLoading(true);
+        $('#alertBox').addClass('d-none');
+      },
+
+      success: function (antwort) {
+        // Eventfrog liefert Events in antwort.events oder antwort.data
+        const rohdaten = antwort.events || antwort.data || antwort || [];
+
+        if (!Array.isArray(rohdaten) || rohdaten.length === 0) {
+          showAlert(
+            '<i class="bi bi-search me-2"></i>' +
+            'Keine Events im Umkreis von ' + radius + ' km gefunden. ' +
+            'Bitte Radius erhöhen oder Kategorie ändern.',
+            'warning'
+          );
+          return;
+        }
+
+        // Events normalisieren, Distanz berechnen, filtern, sortieren
+        const verarbeitet = verarbeiteEventfrogEvents(rohdaten, lat, lng, radius, category);
+        appState.events = verarbeitet;
+        appState.lastSearchAt = new Date().toISOString();
+        saveStateToStorage(appState);
+        renderEvents(verarbeitet);
+      },
+
+      error: function (xhr, status, fehler) {
+        console.error('[fetchEvents/Eventfrog] Fehler:', status, fehler);
+        showAlert(
+          '<i class="bi bi-exclamation-triangle me-2"></i>' +
+          'Fehler beim Laden der Events (' + (xhr.status || status) + '). ' +
+          'Bitte API-Key in js/config.js prüfen.',
+          'danger'
+        );
+      },
+
+      complete: function () {
+        toggleLoading(false);
+      }
+    });
+
+  } else {
+    // -----------------------------------------------------------------
+    // PFAD B: Open Data BS – data.bs.ch (Fallback ohne API-Key)
+    // API-Doku: https://data.bs.ch/api/explore/v2.1/catalog/datasets/100073/records
+    // -----------------------------------------------------------------
+    console.log('[fetchEvents] Fallback: Open Data BS wird verwendet.');
+
+    $.ajax({
+      url: 'https://data.bs.ch/api/explore/v2.1/catalog/datasets/100073/records',
+      method: 'GET',
+      dataType: 'json',
+      data: {
+        limit: 20,
+        // Nur zukünftige Events laden (falls API-Filter unterstützt)
+        // where: 'datum_start > now()'
+      },
+
+      beforeSend: function () {
+        toggleLoading(true);
+        $('#alertBox').addClass('d-none');
+      },
+
+      success: function (antwort) {
+        const rohdaten = antwort.results || [];
+
+        if (rohdaten.length === 0) {
+          showAlert(
+            '<i class="bi bi-search me-2"></i>' +
+            'Keine Events in der Open Data BS-Datenbank gefunden.',
+            'warning'
+          );
+          return;
+        }
+
+        // Open-Data-Felder in einheitliches Format mappen
+        const gemappt = rohdaten.map(function (eintrag, i) {
+          return {
+            id:          eintrag.id_veranstaltung || ('bs-' + i),
+            title:       eintrag.titel            || eintrag.veranstaltung_name || 'Unbekannter Event',
+            date:        formatDatum(eintrag.datum_start || eintrag.start_datum),
+            location:    eintrag.ort              || eintrag.veranstaltungsort  || 'Basel-Stadt',
+            locationName: eintrag.ort             || 'Basel',
+            lat:         parseFloat(eintrag.geocoordinates
+                           ? eintrag.geocoordinates.lat
+                           : (eintrag.latitude || 47.5596)) || 47.5596,
+            lng:         parseFloat(eintrag.geocoordinates
+                           ? eintrag.geocoordinates.lon
+                           : (eintrag.longitude || 7.5886)) || 7.5886,
+            category:    mappeKategorieBs(eintrag.kategorie || eintrag.veranstaltungsart || ''),
+            price:       eintrag.eintrittspreise  || eintrag.eintrittspreis || 'k. A.',
+            minAge:      eintrag.mindestalter      || null,
+            description: eintrag.beschreibung     || eintrag.kurzbeschreibung || '',
+            imageUrl:    ''
+          };
+        });
+
+        // Distanz berechnen, nach Radius filtern, nach Distanz sortieren
+        const verarbeitet = gemappt
+          .map(function (evt) {
+            evt.distance = calculateDistance(lat, lng, evt.lat, evt.lng);
+            return evt;
+          })
+          .filter(function (evt) {
+            const passiertKategorie = category === 'all' || evt.category === category;
+            const passiertRadius    = evt.distance <= radius;
+            return passiertKategorie && passiertRadius;
+          })
+          .sort(function (a, b) { return a.distance - b.distance; });
+
+        appState.events = verarbeitet;
+        appState.lastSearchAt = new Date().toISOString();
+        saveStateToStorage(appState);
+
+        if (verarbeitet.length === 0) {
+          showAlert(
+            '<i class="bi bi-search me-2"></i>' +
+            'Keine Events im Umkreis von ' + radius + ' km in BS gefunden. ' +
+            'Bitte Radius erhöhen.',
+            'warning'
+          );
+          return;
+        }
+
+        // Hinweismeldung: Fallback ist aktiv
+        showAlert(
+          '<i class="bi bi-info-circle me-2"></i>' +
+          'Kein Eventfrog-API-Key konfiguriert – ' +
+          'es werden Daten aus <strong>Open Data Basel-Stadt</strong> angezeigt.',
+          'info'
+        );
+
+        renderEvents(verarbeitet);
+      },
+
+      error: function (xhr, status, fehler) {
+        console.error('[fetchEvents/OpenDataBS] Fehler:', status, fehler);
+        showAlert(
+          '<i class="bi bi-exclamation-triangle me-2"></i>' +
+          'Fehler beim Laden der Events (' + (xhr.status || status) + '). ' +
+          'Bitte Internetverbindung prüfen.',
+          'danger'
+        );
+      },
+
+      complete: function () {
+        toggleLoading(false);
+      }
+    });
+  }
+}
+
+/**
+ * Normalisiert Eventfrog-API-Rohdaten in das interne Event-Format.
+ * Berechnet Distanz und filtert nach Radius und Kategorie.
+ *
+ * @param {Array}  rohdaten  – Rohe Eventfrog-Einträge.
+ * @param {number} suchLat   – Breitengrad des Suchzentrums.
+ * @param {number} suchLng   – Längengrad des Suchzentrums.
+ * @param {number} radius    – Suchradius in km.
+ * @param {string} category  – Kategorie-Filter.
+ * @returns {Array<Object>} Normalisierte, gefilterte, sortierte Events.
+ */
+function verarbeiteEventfrogEvents(rohdaten, suchLat, suchLng, radius, category) {
+  const gemappt = rohdaten.map(function (evt) {
+    // Eventfrog-Felder normalisieren (Feldnamen je nach API-Version)
+    const eventLat = parseFloat(evt.lat || evt.latitude  || 0);
+    const eventLng = parseFloat(evt.lng || evt.longitude || 0);
+    return {
+      id:           evt.id          || evt.eventId   || Math.random(),
+      title:        evt.title       || evt.name      || evt.bezeichnung || 'Unbekannter Event',
+      date:         formatDatum(evt.startDate || evt.datum || evt.date_start || ''),
+      location:     evt.location    || evt.locationName || evt.ort || '–',
+      locationName: evt.locationName || evt.location || evt.ort  || '',
+      lat:          eventLat,
+      lng:          eventLng,
+      category:     mappeKategorieEventfrog(evt.category || evt.kategorie || ''),
+      price:        evt.price       || evt.preis     || 'k. A.',
+      minAge:       evt.minAge      || evt.mindestalter || null,
+      description:  evt.description || evt.beschreibung || '',
+      imageUrl:     evt.imageUrl    || evt.image     || evt.bild || ''
+    };
+  });
+
+  return gemappt
+    .map(function (evt) {
+      evt.distance = calculateDistance(suchLat, suchLng, evt.lat, evt.lng);
+      return evt;
+    })
+    .filter(function (evt) {
+      const passiertKategorie = category === 'all' || evt.category === category;
+      const passiertRadius    = evt.distance <= radius;
+      return passiertKategorie && passiertRadius;
+    })
+    .sort(function (a, b) { return a.distance - b.distance; });
+}
+
+/**
+ * Mappt Eventfrog-Kategorie-Strings auf interne Kategorie-Schlüssel.
+ *
+ * @param {string} kategorie – Kategorie-String aus der API.
+ * @returns {string} Interner Schlüssel ('markets'|'concerts'|'culture'|'all').
+ */
+function mappeKategorieEventfrog(kategorie) {
+  const k = (kategorie || '').toLowerCase();
+  if (/markt|dorf|fest|messe/i.test(k))             return 'markets';
+  if (/konzert|musik|party|club|dj/i.test(k))       return 'concerts';
+  if (/kultur|theater|museum|familie|kinder/i.test(k)) return 'culture';
+  return 'all';
+}
+
+/**
+ * Mappt Open-Data-BS-Kategorie-Strings auf interne Kategorie-Schlüssel.
+ *
+ * @param {string} kategorie – Kategorie-String aus der BS-API.
+ * @returns {string} Interner Schlüssel.
+ */
+function mappeKategorieBs(kategorie) {
+  const k = (kategorie || '').toLowerCase();
+  if (/markt|dorf|fest|messe/i.test(k))             return 'markets';
+  if (/konzert|musik|party|unterhaltung/i.test(k))  return 'concerts';
+  if (/kultur|theater|ausstellung|familie/i.test(k)) return 'culture';
+  return 'all';
 }
 
 
 // ===========================================================================
-// FUNKTION: calculateDistance (Haversine-Formel)
+// FUNKTION: calculateDistance – Haversine-Formel – C10
 // ===========================================================================
 
 /**
  * Berechnet die Luftlinien-Distanz zwischen zwei WGS84-Koordinaten
  * mithilfe der Haversine-Formel.
  *
- * @param {number} lat1 - Breitengrad Punkt 1 (Dezimalgrad).
- * @param {number} lon1 - Längengrad Punkt 1 (Dezimalgrad).
- * @param {number} lat2 - Breitengrad Punkt 2 (Dezimalgrad).
- * @param {number} lon2 - Längengrad Punkt 2 (Dezimalgrad).
- * @returns {number} Distanz in Kilometern (gerundet auf 1 Dezimalstelle).
+ * @param {number} lat1 – Breitengrad Punkt 1 (Dezimalgrad).
+ * @param {number} lon1 – Längengrad Punkt 1 (Dezimalgrad).
+ * @param {number} lat2 – Breitengrad Punkt 2 (Dezimalgrad).
+ * @param {number} lon2 – Längengrad Punkt 2 (Dezimalgrad).
+ * @returns {number} Distanz in km (1 Dezimalstelle).
  */
 function calculateDistance(lat1, lon1, lat2, lon2) {
-  /** Erdradius in Kilometern */
-  const R = 6371;
+  const R = 6371; // Erdradius in km
 
-  /**
-   * Hilfsfunktion: Grad → Bogenmass
-   * @param {number} deg
-   * @returns {number}
-   */
-  function toRad(deg) {
-    return deg * (Math.PI / 180);
+  /** Hilfsfunktion: Grad → Bogenmass */
+  function zuBogenmass(grad) {
+    return grad * (Math.PI / 180);
   }
 
-  const dLat = toRad(lat2 - lat1);
-  const dLon = toRad(lon2 - lon1);
+  const dLat = zuBogenmass(lat2 - lat1);
+  const dLon = zuBogenmass(lon2 - lon1);
 
   const a =
     Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) *
+    Math.cos(zuBogenmass(lat1)) * Math.cos(zuBogenmass(lat2)) *
     Math.sin(dLon / 2) * Math.sin(dLon / 2);
 
   const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-  const distance = R * c;
-
-  return Math.round(distance * 10) / 10; // 1 Dezimalstelle
+  return Math.round(R * c * 10) / 10; // auf 1 Dezimalstelle runden
 }
 
 
 // ===========================================================================
-// FUNKTION: renderEvents (DOM-Manipulation)
+// FUNKTION: renderEvents – DOM-Rendering & jQuery-Animationen – C2, C5, C17
 // ===========================================================================
 
 /**
- * Erstellt Bootstrap-Cards für jeden Event und fügt sie animiert in den DOM ein.
- * Verwendet jQuery .fadeIn() für einen sanften Einblend-Effekt.
+ * Erstellt Bootstrap-5-Cards für jeden Event, fügt sie ins DOM ein
+ * und blendet die Ergebnis-Sektion mit jQuery .fadeIn(300) animiert ein.
  *
- * @param {Array<Object>} events - Array von Event-Objekten (von fetchEvents geliefert).
- *   Erwartet mind. folgende Felder pro Objekt:
- *     - id:          Eindeutige Event-ID
- *     - title:       Titel des Events
- *     - date:        Datum (als String oder Date-Objekt)
- *     - location:    Ortsname
- *     - category:    Kategorie-String
- *     - distance:    Distanz in km (Number, berechnet durch calculateDistance)
- *     - imageUrl:    URL des Vorschaubilds (optional)
- *     - description: Kurzbeschreibung (optional)
+ * Jede Card enthält:
+ *   - Kategorie-Badge, Titel, Datum, Ort, Distanz-Badge
+ *   - Button «Details & ÖV-Anreise»
+ *   - Button «Merken» (toggled Bookmark-Status)
+ *
+ * @param {Array<Object>} events – Normalisierte Event-Objekte.
  */
 function renderEvents(events) {
   const $container = $('#eventsContainer');
-  $container.empty(); // Alte Inhalte löschen
+  $container.empty();
 
   if (!events || events.length === 0) {
     showAlert(
@@ -459,117 +751,156 @@ function renderEvents(events) {
     return;
   }
 
-  // Treffer-Anzahl aktualisieren
+  // Treffer-Anzahl anzeigen
   $('#resultsCount').text(events.length);
-  $('#resultsSection').removeClass('d-none').hide().fadeIn(400);
 
-  // Für jeden Event eine Card erstellen
+  // Für jeden Event eine Bootstrap-Card aufbauen
   events.forEach(function (evt, index) {
+    const titel       = evt.title    || 'Unbekannter Event';
+    const datum       = evt.date     || '–';
+    const ort         = evt.location || '–';
+    const kategorie   = evt.category || 'all';
+    const distanz     = typeof evt.distance === 'number' ? evt.distance + ' km' : '–';
+    const bildUrl     = evt.imageUrl || '';
+    const istGemerkt  = appState.bookmarks.indexOf(String(evt.id)) !== -1;
 
-    // TODO: Felder je nach tatsächlicher API-Antwortstruktur anpassen.
-    //       Platzhalter-Werte sind mit || '' abgesichert.
-    const title       = evt.title       || 'Unbekannter Event';
-    const date        = evt.date        || '–';
-    const location    = evt.location    || '–';
-    const category    = evt.category    || '–';
-    const distance    = evt.distance    !== undefined ? evt.distance + ' km' : '–';
-    const imageUrl    = evt.imageUrl    || '';
-    const description = evt.description || '';
+    // Badge-Farbe nach Kategorie bestimmen
+    const badgeFarbe = {
+      'markets':  'bg-success',
+      'concerts': 'bg-danger',
+      'culture':  'bg-info text-dark',
+      'all':      'bg-secondary'
+    }[kategorie] || 'bg-secondary';
 
-    // Bootstrap-Card HTML aufbauen
-    const cardHtml =
-      '<div class="col-12 col-sm-6 col-xl-4">' +
+    // Lesbare Kategoriebezeichnung
+    const kategorieName = {
+      'markets':  'Märkte & Dorffeste',
+      'concerts': 'Konzerte & Party',
+      'culture':  'Kultur & Familie',
+      'all':      'Allgemein'
+    }[kategorie] || kategorie;
+
+    // Card-HTML aufbauen (XSS-sicher via $('<div>').text().html())
+    const $card = $(
+      '<div class="col-12 col-md-6 col-lg-4">' +
         '<div class="card h-100 shadow-sm event-card" ' +
              'data-event-index="' + index + '" ' +
-             'role="button" ' +
-             'tabindex="0" ' +
-             'aria-label="Event: ' + $('<div>').text(title).html() + '">' +
+             'role="button" tabindex="0" ' +
+             'aria-label="Event: ' + $('<div>').text(titel).html() + '">' +
 
-          // Bild (nur wenn vorhanden)
-          (imageUrl
-            ? '<img src="' + imageUrl + '" class="card-img-top" alt="' + $('<div>').text(title).html() + '" style="max-height:160px;object-fit:cover;">'
-            : '<div class="bg-primary bg-opacity-10 d-flex align-items-center justify-content-center" style="height:120px;">' +
-                '<i class="bi bi-calendar-event text-primary" style="font-size:3rem;"></i>' +
+          // Bild oder Platzhalter
+          (bildUrl
+            ? '<img src="' + bildUrl + '" class="card-img-top" ' +
+              'alt="' + $('<div>').text(titel).html() + '" ' +
+              'style="max-height:160px;object-fit:cover;">'
+            : '<div class="d-flex align-items-center justify-content-center bg-primary bg-opacity-10" ' +
+              'style="height:120px;">' +
+              '<i class="bi bi-calendar-event text-primary" style="font-size:3rem;"></i>' +
               '</div>') +
 
           '<div class="card-body d-flex flex-column">' +
 
-            // Kategorie-Badge
-            '<span class="badge bg-secondary mb-2 align-self-start">' + $('<div>').text(category).html() + '</span>' +
+            // Kategorie-Badge + Distanz-Badge
+            '<div class="d-flex justify-content-between align-items-start mb-2">' +
+              '<span class="badge ' + badgeFarbe + '">' + $('<div>').text(kategorieName).html() + '</span>' +
+              '<span class="badge bg-light text-dark border">' +
+                '<i class="bi bi-signpost-split me-1"></i>' + distanz +
+              '</span>' +
+            '</div>' +
 
             // Titel
-            '<h3 class="card-title h6">' + $('<div>').text(title).html() + '</h3>' +
+            '<h3 class="card-title h6 mb-2">' + $('<div>').text(titel).html() + '</h3>' +
 
             // Metadaten
-            '<ul class="list-unstyled small text-muted mt-auto mb-0">' +
-              '<li><i class="bi bi-calendar3 me-1"></i>' + $('<div>').text(date).html() + '</li>' +
-              '<li><i class="bi bi-geo-alt me-1"></i>' + $('<div>').text(location).html() + '</li>' +
-              '<li><i class="bi bi-signpost-split me-1"></i>' + distance + '</li>' +
+            '<ul class="list-unstyled small text-muted mb-3">' +
+              '<li class="mb-1"><i class="bi bi-calendar3 me-1 text-primary"></i>' +
+                $('<div>').text(datum).html() + '</li>' +
+              '<li><i class="bi bi-geo-alt me-1 text-primary"></i>' +
+                $('<div>').text(ort).html() + '</li>' +
             '</ul>' +
 
           '</div>' + // /.card-body
-          '<div class="card-footer text-end">' +
+
+          '<div class="card-footer d-flex gap-2 justify-content-end">' +
+            // Merken-Button
+            '<button class="btn btn-outline-secondary btn-sm bookmark-card-btn" ' +
+                    'data-event-index="' + index + '" type="button" ' +
+                    'title="' + (istGemerkt ? 'Von Merkliste entfernen' : 'Zur Merkliste hinzufügen') + '">' +
+              '<i class="bi ' + (istGemerkt ? 'bi-bookmark-fill' : 'bi-bookmark') + '"></i>' +
+            '</button>' +
+            // Details-Button
             '<button class="btn btn-primary btn-sm show-detail-btn" ' +
                     'data-event-index="' + index + '" type="button">' +
-              '<i class="bi bi-arrow-right me-1"></i>Details' +
+              '<i class="bi bi-train-front me-1"></i>Details &amp; ÖV' +
             '</button>' +
-          '</div>' +
+          '</div>' + // /.card-footer
 
         '</div>' + // /.card
-      '</div>';   // /.col
+      '</div>'    // /.col
+    ).hide(); // anfangs versteckt für Animation
 
-    // Card animiert einblenden (gestaffelt per Index)
-    const $card = $(cardHtml).hide();
     $container.append($card);
-    $card.delay(index * 60).fadeIn(300);
+
+    // Gestaffeltes Einblenden (C17: jQuery-Animation)
+    $card.delay(index * 70).fadeIn(300);
   });
 
+  // Ergebnis-Sektion animiert einblenden
+  $('#resultsSection').removeClass('d-none').hide().fadeIn(300);
+
   // -------------------------------------------------------------------------
-  // Klick-Handler für Event-Cards (delegiert auf Container)
+  // Delegierte Click-Handler (einmalig registrieren via .off/.on)
   // -------------------------------------------------------------------------
-  $container.off('click.eventcard').on('click.eventcard', '.show-detail-btn, .event-card', function (e) {
-    // Doppelauslösung vermeiden, wenn der Button geklickt wird
-    if ($(e.target).hasClass('show-detail-btn') || $(e.target).closest('.show-detail-btn').length) {
-      const index = $(e.currentTarget).data('event-index') ||
-                    $(e.target).closest('.show-detail-btn').data('event-index');
-      showEventDetails(appState.events[index]);
-    } else if ($(e.currentTarget).hasClass('event-card')) {
-      const index = $(e.currentTarget).data('event-index');
-      showEventDetails(appState.events[index]);
-    }
+
+  // Details-Button → showEventDetails
+  $container.off('click.details').on('click.details', '.show-detail-btn', function (e) {
+    e.stopPropagation();
+    const idx = parseInt($(this).data('event-index'), 10);
+    showEventDetails(appState.events[idx]);
+  });
+
+  // Merken-Button auf Card → toggleBookmark (ohne Detail-Sektion zu öffnen)
+  $container.off('click.merken').on('click.merken', '.bookmark-card-btn', function (e) {
+    e.stopPropagation();
+    const idx = parseInt($(this).data('event-index'), 10);
+    const evt = appState.events[idx];
+    if (!evt) return;
+    toggleBookmark(evt);
+    // Icon sofort aktualisieren
+    const $icon = $(this).find('i');
+    const istJetzt = appState.bookmarks.indexOf(String(evt.id)) !== -1;
+    $icon.toggleClass('bi-bookmark', !istJetzt).toggleClass('bi-bookmark-fill', istJetzt);
+    $(this).attr('title', istJetzt ? 'Von Merkliste entfernen' : 'Zur Merkliste hinzufügen');
+  });
+
+  // Klick auf Card (ohne Button) → showEventDetails
+  $container.off('click.card').on('click.card', '.event-card', function (e) {
+    if ($(e.target).closest('button').length) return;
+    const idx = parseInt($(this).data('event-index'), 10);
+    showEventDetails(appState.events[idx]);
   });
 
   // Keyboard-Zugänglichkeit: Enter/Space auf Cards
-  $container.off('keydown.eventcard').on('keydown.eventcard', '.event-card', function (e) {
+  $container.off('keydown.card').on('keydown.card', '.event-card', function (e) {
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
-      const index = $(this).data('event-index');
-      showEventDetails(appState.events[index]);
+      const idx = parseInt($(this).data('event-index'), 10);
+      showEventDetails(appState.events[idx]);
     }
   });
 }
 
 
 // ===========================================================================
-// FUNKTION: showEventDetails
+// FUNKTION: showEventDetails – C2, C17, C18
 // ===========================================================================
 
 /**
  * Befüllt die Detail-Sektion (#detailSection) mit den Daten des gewählten Events
- * und blendet sie mit jQuery .slideDown() animiert ein.
- * Startet ausserdem fetchTransportConnections() für die ÖV-Verbindungen.
+ * und blendet sie mit jQuery .slideDown(300) animiert ein.
+ * Startet gleichzeitig fetchTransportConnections() für die ÖV-Verbindungen.
  *
- * @param {Object} eventObj - Event-Objekt aus appState.events.
- *   Erwartet mind. folgende Felder:
- *     - id:          Eindeutige Event-ID
- *     - title:       Titel
- *     - date:        Datum (String oder Date)
- *     - location:    Ortsname
- *     - distance:    Distanz in km
- *     - price:       Preis (String, z. B. "CHF 15.–" oder "Kostenlos")
- *     - minAge:      Mindestalter (Number oder null)
- *     - description: Vollständige Beschreibung
- *     - locationName: Name des Veranstaltungsorts (für ÖV-Suche)
+ * @param {Object} eventObj – Event-Objekt aus appState.events.
  */
 function showEventDetails(eventObj) {
   if (!eventObj) return;
@@ -577,18 +908,19 @@ function showEventDetails(eventObj) {
   // Aktuellen Event im State speichern
   appState.currentEvent = eventObj;
 
-  // Detail-Felder befüllen
-  // TODO: Feldnamen je nach tatsächlicher API-Antwortstruktur anpassen.
+  // Detail-Felder befüllen (XSS-sicher)
   $('#detailTitle').html(
     '<i class="bi bi-calendar2-event me-2"></i>' +
     $('<div>').text(eventObj.title || 'Event-Details').html()
   );
-  $('#detailDate').text(eventObj.date        || '–');
+  $('#detailDate').text(eventObj.date     || '–');
   $('#detailLocation').text(eventObj.location || '–');
   $('#detailDistance').text(
-    eventObj.distance !== undefined ? eventObj.distance + ' km Luftlinie' : '–'
+    typeof eventObj.distance === 'number'
+      ? eventObj.distance + ' km Luftlinie'
+      : '–'
   );
-  $('#detailPrice').text(eventObj.price  || 'k. A.');
+  $('#detailPrice').text(eventObj.price || 'k. A.');
   $('#detailAge').text(
     eventObj.minAge ? 'Ab ' + eventObj.minAge + ' Jahren' : 'Keine Altersbeschränkung'
   );
@@ -597,138 +929,205 @@ function showEventDetails(eventObj) {
   // Merken-Button-Status aktualisieren
   updateBookmarkButton(eventObj.id);
 
-  // Ergebnis-Sektion ausblenden, Detail-Sektion einblenden
+  // Ergebnis-Sektion ausblenden, Detail-Sektion einblenden (C17: .slideDown)
   $('#resultsSection').fadeOut(200, function () {
     $(this).addClass('d-none').css('display', '');
+
     $('#detailSection')
       .removeClass('d-none')
       .hide()
-      .slideDown(350);
+      .slideDown(300); // C17: jQuery-Animation
 
-    // Scroll zu Detail-Sektion
-    $('html, body').animate({ scrollTop: $('#detailSection').offset().top - 80 }, 400);
+    // Sanft zu Detail-Sektion scrollen
+    $('html, body').animate({
+      scrollTop: $('#detailSection').offset().top - 80
+    }, 400);
   });
 
-  // ÖV-Verbindungen laden
-  const fromLocation = appState.lastQuery || 'Basel';
-  const toLocation   = eventObj.locationName || eventObj.location || '';
+  // ÖV-Verbindungen laden (C18: API 3)
+  const vonOrt  = appState.locationLabel || appState.lastQuery || 'Basel';
+  const nachOrt = eventObj.locationName  || eventObj.location  || '';
 
-  if (toLocation) {
-    fetchTransportConnections(fromLocation, toLocation);
+  if (nachOrt) {
+    fetchTransportConnections(vonOrt, nachOrt);
   } else {
     $('#transportList').html(
-      '<p class="text-muted"><i class="bi bi-exclamation-circle me-1"></i>' +
-      'Kein Zielort verfügbar für ÖV-Suche.</p>'
+      '<p class="text-muted mb-0">' +
+      '<i class="bi bi-exclamation-circle me-1"></i>' +
+      'Kein Zielort für ÖV-Suche verfügbar.' +
+      '</p>'
     );
   }
 }
 
 
 // ===========================================================================
-// FUNKTION: fetchTransportConnections (API: transport.opendata.ch)
+// FUNKTION: fetchTransportConnections – API 3 (transport.opendata.ch) – C6, C7, C8, C18
 // ===========================================================================
 
 /**
- * Lädt ÖV-Verbindungen vom OpenTransport-API und rendert sie in #transportList.
+ * Lädt ÖV-Verbindungen vom OpenTransport-API und rendert sie in #transportList
+ * als Bootstrap-Tabelle mit Abfahrt, Ankunft, Dauer, Umstiegen und Gleis.
  *
  * API-Doku:  https://transport.opendata.ch/docs.html
  * Endpunkt:  GET https://transport.opendata.ch/v1/connections
- * Parameter:
- *   - from:   Abfahrtsort (Haltestellenname oder Ort)
- *   - to:     Zielort (Haltestellenname oder Ort)
- *   - limit:  Anzahl Verbindungen (max. 6)
+ * Parameter: from, to, limit=4
  *
- * @param {string} fromLocation - Abfahrtsort (Freitext, z. B. "Basel SBB").
- * @param {string} toLocation   - Zielort (Freitext, z. B. "Liestal").
+ * @param {string} vonOrt  – Abfahrtsort (z. B. "Liestal" oder "Basel SBB").
+ * @param {string} nachOrt – Zielort (Haltestellenname des Events).
  */
-function fetchTransportConnections(fromLocation, toLocation) {
-  const $list    = $('#transportList');
-  const $spinner = $('#transportSpinner');
+function fetchTransportConnections(vonOrt, nachOrt) {
+  const $liste    = $('#transportList');
+  const $spinner  = $('#transportSpinner');
 
-  // Spinner einblenden, Liste leeren
+  // Spinner einblenden, alte Inhalte löschen
   $spinner.removeClass('d-none');
-  $list.empty();
+  $liste.empty();
 
-  // TODO: $.ajax-Request an transport.opendata.ch implementieren.
-  //
-  // Beispiel:
-  //   $.ajax({
-  //     url: 'https://transport.opendata.ch/v1/connections',
-  //     method: 'GET',
-  //     data: {
-  //       from:  fromLocation,
-  //       to:    toLocation,
-  //       limit: 4
-  //     },
-  //     success: function (response) {
-  //       $spinner.addClass('d-none');
-  //
-  //       const connections = response.connections || [];
-  //       if (connections.length === 0) {
-  //         $list.html('<p class="text-muted">Keine Verbindungen gefunden.</p>');
-  //         return;
-  //       }
-  //
-  //       // Verbindungen als Bootstrap-Tabelle rendern
-  //       let tableHtml =
-  //         '<table class="table table-sm table-striped" id="transportTable">' +
-  //           '<thead>' +
-  //             '<tr>' +
-  //               '<th scope="col">Abfahrt</th>' +
-  //               '<th scope="col">Ankunft</th>' +
-  //               '<th scope="col">Dauer</th>' +
-  //               '<th scope="col">Umstiege</th>' +
-  //             '</tr>' +
-  //           '</thead>' +
-  //           '<tbody>';
-  //
-  //       connections.forEach(function (conn) {
-  //         // TODO: Felder aus conn.from.departure, conn.to.arrival, conn.duration, conn.transfers auslesen
-  //         tableHtml +=
-  //           '<tr>' +
-  //             '<td>' + (conn.from.departure || '–') + '</td>' +
-  //             '<td>' + (conn.to.arrival    || '–') + '</td>' +
-  //             '<td>' + (conn.duration      || '–') + '</td>' +
-  //             '<td>' + (conn.transfers     || 0)   + '</td>' +
-  //           '</tr>';
-  //       });
-  //
-  //       tableHtml += '</tbody></table>';
-  //       $list.hide().html(tableHtml).fadeIn(300);
-  //     },
-  //     error: function (xhr, status, error) {
-  //       $spinner.addClass('d-none');
-  //       $list.html(
-  //         '<p class="text-danger"><i class="bi bi-exclamation-triangle me-1"></i>' +
-  //         'Fehler beim Laden der ÖV-Verbindungen: ' + error + '</p>'
-  //       );
-  //     }
-  //   });
+  $.ajax({
+    url: 'https://transport.opendata.ch/v1/connections',
+    method: 'GET',
+    dataType: 'json',
+    data: {
+      from:  vonOrt,
+      to:    nachOrt,
+      limit: 4
+    },
 
-  // Platzhalter – entfernen, sobald der echte API-Call implementiert ist:
-  console.log('[fetchTransportConnections] TODO: API-Call implementieren. Von: ' + fromLocation + ' → Nach: ' + toLocation);
-  $spinner.addClass('d-none');
-  $list.html(
-    '<p class="text-muted">' +
-    '<i class="bi bi-exclamation-triangle me-2"></i>' +
-    'fetchTransportConnections() ist noch nicht implementiert. Bitte TODO in app.js bearbeiten.' +
-    '</p>'
-  );
+    beforeSend: function () {
+      $spinner.removeClass('d-none');
+    },
+
+    success: function (antwort) {
+      const verbindungen = antwort.connections || [];
+
+      if (verbindungen.length === 0) {
+        $liste.html(
+          '<p class="text-muted mb-0">' +
+          '<i class="bi bi-info-circle me-1"></i>' +
+          'Keine ÖV-Verbindungen von «' + $('<div>').text(vonOrt).html() + '» ' +
+          'nach «' + $('<div>').text(nachOrt).html() + '» gefunden.' +
+          '</p>'
+        );
+        return;
+      }
+
+      // Verbindungen als Bootstrap-Tabelle aufbauen
+      let tabelleHtml =
+        '<table class="table table-sm table-hover table-striped align-middle mb-0" ' +
+               'id="transportTable" aria-label="ÖV-Verbindungen">' +
+          '<thead class="table-success">' +
+            '<tr>' +
+              '<th scope="col"><i class="bi bi-clock me-1"></i>Abfahrt</th>' +
+              '<th scope="col"><i class="bi bi-clock-history me-1"></i>Ankunft</th>' +
+              '<th scope="col"><i class="bi bi-hourglass-split me-1"></i>Dauer</th>' +
+              '<th scope="col"><i class="bi bi-arrow-left-right me-1"></i>Umstiege</th>' +
+              '<th scope="col"><i class="bi bi-sign-stop me-1"></i>Gleis</th>' +
+            '</tr>' +
+          '</thead>' +
+          '<tbody>';
+
+      verbindungen.forEach(function (conn) {
+        // Abfahrtszeit formatieren (ISO → HH:mm)
+        const abfahrt  = formatZeit(conn.from && conn.from.departure);
+        const ankunft  = formatZeit(conn.to   && conn.to.arrival);
+        const dauer    = formatDauer(conn.duration);
+        const umstiege = typeof conn.transfers === 'number' ? conn.transfers : '–';
+        // Gleis aus der ersten Section
+        const gleis    = conn.from && conn.from.platform ? conn.from.platform : '–';
+
+        tabelleHtml +=
+          '<tr>' +
+            '<td><strong>' + abfahrt  + '</strong></td>' +
+            '<td>'         + ankunft  + '</td>' +
+            '<td>'         + dauer    + '</td>' +
+            '<td class="text-center">' + umstiege + '</td>' +
+            '<td class="text-center">' + $('<div>').text(gleis).html() + '</td>' +
+          '</tr>';
+      });
+
+      tabelleHtml += '</tbody></table>';
+
+      // Routeninfo oberhalb der Tabelle
+      const routenInfo =
+        '<p class="small text-muted mb-2">' +
+        '<i class="bi bi-geo-alt me-1"></i>' +
+        $('<div>').text(vonOrt).html() +
+        ' <i class="bi bi-arrow-right mx-1"></i> ' +
+        $('<div>').text(nachOrt).html() +
+        '</p>';
+
+      $liste
+        .hide()
+        .html(routenInfo + tabelleHtml)
+        .fadeIn(300); // C17: jQuery-Animation
+    },
+
+    error: function (xhr, status, fehler) {
+      console.error('[fetchTransportConnections] Fehler:', status, fehler);
+      $liste.html(
+        '<p class="text-danger mb-0">' +
+        '<i class="bi bi-exclamation-triangle me-1"></i>' +
+        'ÖV-Verbindungen konnten nicht geladen werden (' + (xhr.status || status) + ').' +
+        '</p>'
+      );
+    },
+
+    complete: function () {
+      $spinner.addClass('d-none');
+    }
+  });
+}
+
+/**
+ * Formatiert einen ISO-Datums-String in die Uhrzeit (HH:mm).
+ *
+ * @param {string|null} iso – ISO-8601-String oder null.
+ * @returns {string} Uhrzeit (z. B. "14:30") oder '–'.
+ */
+function formatZeit(iso) {
+  if (!iso) return '–';
+  try {
+    const d = new Date(iso);
+    return d.toLocaleTimeString('de-CH', { hour: '2-digit', minute: '2-digit' });
+  } catch (e) {
+    return iso;
+  }
+}
+
+/**
+ * Formatiert eine Dauer im Format "00d00:mm:00" (OpenTransport) in "Xh Xmin".
+ *
+ * @param {string|null} dauerString – Dauer-String der API.
+ * @returns {string} Lesbare Dauer oder '–'.
+ */
+function formatDauer(dauerString) {
+  if (!dauerString) return '–';
+  // Format: "00d00:34:00" → Stunden und Minuten extrahieren
+  const match = dauerString.match(/(\d+)d(\d+):(\d+)/);
+  if (match) {
+    const tage    = parseInt(match[1], 10);
+    const stunden = parseInt(match[2], 10) + tage * 24;
+    const minuten = parseInt(match[3], 10);
+    if (stunden > 0) return stunden + 'h ' + minuten + 'min';
+    return minuten + 'min';
+  }
+  return dauerString;
 }
 
 
 // ===========================================================================
-// FUNKTIONEN: Merkliste (Bookmarks)
+// FUNKTIONEN: Merkliste (Bookmarks) – C11: WebStorage, C16: Interaktivität
 // ===========================================================================
 
 /**
- * Fügt einen Event zur Merkliste hinzu oder entfernt ihn daraus (Toggle).
+ * Fügt einen Event zur Merkliste hinzu oder entfernt ihn (Toggle).
  * Persistiert den aktualisierten State im localStorage.
  *
- * @param {Object} eventObj - Event-Objekt mit mind. einer `id`-Eigenschaft.
+ * @param {Object} eventObj – Event-Objekt mit mind. `id`-Feld.
  */
 function toggleBookmark(eventObj) {
-  if (!eventObj || !eventObj.id) return;
+  if (!eventObj || eventObj.id === undefined) return;
 
   const idStr = String(eventObj.id);
   const idx   = appState.bookmarks.indexOf(idStr);
@@ -736,11 +1135,19 @@ function toggleBookmark(eventObj) {
   if (idx === -1) {
     // Noch nicht gemerkt → hinzufügen
     appState.bookmarks.push(idStr);
-    showAlert('<i class="bi bi-bookmark-check me-2"></i>Event zur Merkliste hinzugefügt.', 'success');
+    showAlert(
+      '<i class="bi bi-bookmark-check me-2"></i>' +
+      '«' + $('<div>').text(eventObj.title || 'Event').html() + '» wurde zur Merkliste hinzugefügt.',
+      'success'
+    );
   } else {
     // Bereits gemerkt → entfernen
     appState.bookmarks.splice(idx, 1);
-    showAlert('<i class="bi bi-bookmark-x me-2"></i>Event von der Merkliste entfernt.', 'info');
+    showAlert(
+      '<i class="bi bi-bookmark-x me-2"></i>' +
+      '«' + $('<div>').text(eventObj.title || 'Event').html() + '» wurde von der Merkliste entfernt.',
+      'info'
+    );
   }
 
   saveStateToStorage(appState);
@@ -749,14 +1156,14 @@ function toggleBookmark(eventObj) {
 }
 
 /**
- * Aktualisiert das Icon und den Label-Text des Merken-Buttons in der Detail-Sektion.
+ * Aktualisiert Icon und Text des Merken-Buttons in der Detail-Sektion.
  *
- * @param {string|number} eventId - ID des aktuell angezeigten Events.
+ * @param {string|number} eventId – ID des aktuell angezeigten Events.
  */
 function updateBookmarkButton(eventId) {
-  const isBookmarked = appState.bookmarks.indexOf(String(eventId)) !== -1;
+  const istGemerkt = appState.bookmarks.indexOf(String(eventId)) !== -1;
 
-  if (isBookmarked) {
+  if (istGemerkt) {
     $('#bookmarkIcon').removeClass('bi-bookmark').addClass('bi-bookmark-fill');
     $('#bookmarkBtnLabel').text('Gemerkt');
     $('#bookmarkEventBtn').removeClass('btn-outline-light').addClass('btn-light');
@@ -765,4 +1172,110 @@ function updateBookmarkButton(eventId) {
     $('#bookmarkBtnLabel').text('Merken');
     $('#bookmarkEventBtn').removeClass('btn-light').addClass('btn-outline-light');
   }
+}
+
+/**
+ * Zeigt die Merkliste in einem Bootstrap-Modal an.
+ * Erstellt das Modal dynamisch, falls noch nicht im DOM vorhanden.
+ */
+function showBookmarkModal() {
+  // Bestehendes Modal entfernen (bei jedem Öffnen neu befüllen)
+  $('#bookmarkModal').remove();
+
+  const gemerkte = appState.bookmarks;
+
+  // Inhalt aufbauen
+  let modalBody = '';
+
+  if (gemerkte.length === 0) {
+    modalBody =
+      '<p class="text-muted text-center py-3">' +
+      '<i class="bi bi-bookmark-x me-2"></i>Noch keine Events gemerkt.' +
+      '</p>';
+  } else {
+    // Gemerkte Events aus appState.events oder nur IDs anzeigen
+    modalBody = '<ul class="list-group list-group-flush">';
+    gemerkte.forEach(function (id) {
+      // Passenden Event suchen (nur vorhanden, wenn aktuell geladen)
+      const gevundenerEvt = appState.events.find(function (e) {
+        return String(e.id) === id;
+      });
+      const name = gevundenerEvt ? gevundenerEvt.title : 'Event-ID: ' + id;
+      const datum = gevundenerEvt ? gevundenerEvt.date : '–';
+
+      modalBody +=
+        '<li class="list-group-item d-flex justify-content-between align-items-center">' +
+          '<div>' +
+            '<strong>' + $('<div>').text(name).html() + '</strong><br>' +
+            '<small class="text-muted"><i class="bi bi-calendar3 me-1"></i>' + datum + '</small>' +
+          '</div>' +
+          '<button class="btn btn-sm btn-outline-danger remove-bookmark-btn" ' +
+                  'data-id="' + id + '" title="Von Merkliste entfernen">' +
+            '<i class="bi bi-trash3"></i>' +
+          '</button>' +
+        '</li>';
+    });
+    modalBody += '</ul>';
+  }
+
+  // Modal-HTML erstellen und in Body einhängen
+  const $modal = $(
+    '<div class="modal fade" id="bookmarkModal" tabindex="-1" ' +
+         'aria-labelledby="bookmarkModalLabel" aria-modal="true" role="dialog">' +
+      '<div class="modal-dialog modal-dialog-scrollable">' +
+        '<div class="modal-content">' +
+          '<div class="modal-header bg-primary text-white">' +
+            '<h2 class="modal-title h5" id="bookmarkModalLabel">' +
+              '<i class="bi bi-bookmark-heart me-2"></i>Meine Merkliste' +
+            '</h2>' +
+            '<button type="button" class="btn-close btn-close-white" ' +
+                    'data-bs-dismiss="modal" aria-label="Schliessen"></button>' +
+          '</div>' +
+          '<div class="modal-body p-0">' + modalBody + '</div>' +
+          '<div class="modal-footer">' +
+            (gemerkte.length > 0
+              ? '<button type="button" id="clearBookmarksBtn" class="btn btn-outline-danger btn-sm">' +
+                '<i class="bi bi-trash3 me-1"></i>Alle entfernen</button>'
+              : '') +
+            '<button type="button" class="btn btn-secondary btn-sm" ' +
+                    'data-bs-dismiss="modal">Schliessen</button>' +
+          '</div>' +
+        '</div>' +
+      '</div>' +
+    '</div>'
+  );
+
+  $('body').append($modal);
+
+  // Einzelnen Bookmark entfernen
+  $modal.on('click', '.remove-bookmark-btn', function () {
+    const idZuEntfernen = $(this).data('id');
+    const idx = appState.bookmarks.indexOf(String(idZuEntfernen));
+    if (idx !== -1) {
+      appState.bookmarks.splice(idx, 1);
+      saveStateToStorage(appState);
+      updateBookmarkBadge();
+    }
+    // Modal neu öffnen (aktualisiert)
+    bootstrap.Modal.getInstance($modal[0]).hide();
+    setTimeout(showBookmarkModal, 350);
+  });
+
+  // Alle Bookmarks löschen
+  $modal.on('click', '#clearBookmarksBtn', function () {
+    appState.bookmarks = [];
+    saveStateToStorage(appState);
+    updateBookmarkBadge();
+    bootstrap.Modal.getInstance($modal[0]).hide();
+    showAlert('<i class="bi bi-trash3 me-2"></i>Alle gemerkten Events wurden entfernt.', 'info');
+  });
+
+  // Modal anzeigen (Bootstrap 5 JS)
+  const bsModal = new bootstrap.Modal($modal[0]);
+  bsModal.show();
+
+  // Modal aus DOM entfernen, wenn es geschlossen wird (Memory-Leak vermeiden)
+  $modal[0].addEventListener('hidden.bs.modal', function () {
+    $modal.remove();
+  });
 }
