@@ -202,14 +202,14 @@
       class="d-none mt-4"
       aria-label="Suchergebnisse">
 
-      <!-- Sortier-Info / Treffer-Anzahl -->
-      <div class="d-flex justify-content-between align-items-center mb-3">
-        <h2 id="resultsHeading" class="h5 mb-0 text-muted">
+      <!-- Sortier-Info, Treffer-Anzahl & dynamisches Datenquellen-Badge -->
+      <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+        <h2 id="resultsHeading" class="h5 mb-0 text-muted d-flex align-items-center flex-wrap gap-2">
           <i class="bi bi-list-ul me-1"></i>
           <span id="resultsCount">0</span> Events gefunden
           <small id="resultsSortInfo" class="text-muted fw-normal">(sortiert nach Distanz)</small>
+          <!-- #datasourceBadge wird hier dynamisch per JS eingefügt -->
         </h2>
-        <!-- Platz für zukünftige Sortier-Controls -->
       </div>
 
       <!-- Events-Grid (Cards werden dynamisch eingefügt) -->
@@ -304,7 +304,6 @@
 
               <!-- ÖV-Verbindungs-Liste / -Tabelle -->
               <div id="transportList">
-                <!-- Wird dynamisch per JS befüllt -->
                 <p class="text-muted mb-0">
                   <i class="bi bi-info-circle me-1"></i>
                   Klicke auf einen Event, um ÖV-Verbindungen anzuzeigen.
@@ -349,7 +348,7 @@
        JAVASCRIPT – Reihenfolge ist wichtig!
        1. jQuery 3.7.1 (full, min – NICHT slim, wegen $.ajax)
        2. Bootstrap 5.3.3 JS Bundle (inkl. Popper)
-       3. Eigene Konfiguration (CONFIG)
+       3. Eigene Konfiguration (CONFIG) – optional (fehlt auf GH Pages)
        4. Haupt-Applikationslogik
        =========================================================== -->
 
@@ -365,7 +364,7 @@
     integrity="sha384-YvpcrYf0tY3lHB60NNkmXc4s9bIOgUxi8T/jzmM3rVNiOS+N7NHD6BTRK0CKX6M"
     crossorigin="anonymous"></script>
 
-  <!-- Lokale Konfiguration (API-Keys) – MUSS vor app.js stehen! -->
+  <!-- Lokale Konfiguration (API-Keys) – optional, fehlt auf GitHub Pages -->
   <script src="js/config.js"></script>
 
   <!-- Haupt-Applikationslogik -->
