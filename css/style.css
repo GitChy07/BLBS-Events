@@ -1,0 +1,58 @@
+/* =============================================================
+   BLBS-Events – style.css
+   Eigene CSS-Ergänzungen (minimal).
+   Das gesamte Haupt-Styling erfolgt über Bootstrap 5.
+   ============================================================= */
+
+/* ---------------------------------------------------------------
+   Klickbare Elemente: Event-Cards erhalten einen Zeiger-Cursor
+   --------------------------------------------------------------- */
+.event-card {
+  cursor: pointer;
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.event-card:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 0.5rem 1rem rgba(0, 0, 0, 0.15) !important;
+}
+
+/* ---------------------------------------------------------------
+   Navbar-Brand: leicht hervorgehoben
+   --------------------------------------------------------------- */
+.navbar-brand {
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+
+/* ---------------------------------------------------------------
+   Merklisten-Badge in der Navbar
+   --------------------------------------------------------------- */
+#bookmarkCount {
+  font-size: 0.7rem;
+  vertical-align: super;
+}
+
+/* ---------------------------------------------------------------
+   Lade-Spinner: zentriert im Sichtbereich
+   --------------------------------------------------------------- */
+#loadingSpinner {
+  min-height: 120px;
+}
+
+/* ---------------------------------------------------------------
+   Detail-Sektion: sanfter Hintergrund
+   --------------------------------------------------------------- */
+#detailSection {
+  background-color: #f8f9fa;
+  border-radius: 0.5rem;
+  padding: 1.5rem;
+}
+
+/* ---------------------------------------------------------------
+   ÖV-Verbindungs-Tabelle: kompaktere Darstellung
+   --------------------------------------------------------------- */
+#transportList th,
+#transportList td {
+  font-size: 0.875rem;
+}

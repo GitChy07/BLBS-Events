@@ -1,0 +1,11 @@
+# Lokale Konfiguration (enthält API-Keys – nie ins Repo!)
+js/config.js
+
+# IDE / Editor
+.vscode/
+
+# macOS
+.DS_Store
+
+# Windows
+Thumbs.db

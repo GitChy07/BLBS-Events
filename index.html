@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="de">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description"
+    content="BLBS-Events – Regionale Events, Dorffeste und Märkte in Baselland und Basel-Stadt mit Distanzberechnung und ÖV-Anreise." />
+  <title>BLBS-Events</title>
+
+  <!-- =====================================================
+       Bootstrap 5.3.3 CSS
+       ===================================================== -->
+  <link
+    rel="stylesheet"
+    href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css"
+    integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH"
+    crossorigin="anonymous" />
+
+  <!-- =====================================================
+       Bootstrap Icons 1.11.3 CSS
+       ===================================================== -->
+  <link
+    rel="stylesheet"
+    href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css"
+    integrity="sha384-XGjxtQfXaH2tnPFa9x+ruJTuLE3Aa6LhHgbe2Lrlr2ZJngkA3dwOuGCd1CHMH5q"
+    crossorigin="anonymous" />
+
+  <!-- =====================================================
+       Eigene CSS-Ergänzungen (nach Bootstrap!)
+       ===================================================== -->
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+
+<body>
+
+  <!-- ===========================================================
+       NAVBAR
+       =========================================================== -->
+  <nav class="navbar navbar-expand-lg navbar-dark bg-primary shadow-sm">
+    <div class="container">
+
+      <!-- Brand / Titel -->
+      <a class="navbar-brand" href="#">
+        <i class="bi bi-calendar-event me-2"></i>BLBS-Events
+      </a>
+
+      <!-- Toggler für mobile Ansicht -->
+      <button
+        class="navbar-toggler"
+        type="button"
+        data-bs-toggle="collapse"
+        data-bs-target="#navbarNav"
+        aria-controls="navbarNav"
+        aria-expanded="false"
+        aria-label="Navigation ein-/ausblenden">
+        <span class="navbar-toggler-icon"></span>
+      </button>
+
+      <!-- Navbar-Links -->
+      <div class="collapse navbar-collapse" id="navbarNav">
+        <ul class="navbar-nav ms-auto align-items-lg-center">
+
+          <!-- Merklisten-Button mit Badge -->
+          <li class="nav-item">
+            <button
+              id="bookmarkBtn"
+              class="btn btn-outline-light btn-sm position-relative"
+              type="button"
+              title="Merkliste anzeigen"
+              aria-label="Merkliste anzeigen">
+              <i class="bi bi-bookmark-heart me-1"></i>Merkliste
+              <span
+                id="bookmarkCount"
+                class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger d-none">
+                0
+                <span class="visually-hidden">Events auf Merkliste</span>
+              </span>
+            </button>
+          </li>
+
+        </ul>
+      </div>
+
+    </div><!-- /.container -->
+  </nav>
+  <!-- /NAVBAR -->
+
+
+  <!-- ===========================================================
+       HAUPT-CONTAINER
+       =========================================================== -->
+  <main class="container my-4">
+
+
+    <!-- ---------------------------------------------------------
+         SUCHBEREICH
+         --------------------------------------------------------- -->
+    <section id="searchSection" aria-label="Eventsuche">
+      <div class="card shadow-sm">
+        <div class="card-header bg-primary text-white">
+          <h1 class="h5 mb-0">
+            <i class="bi bi-search me-2"></i>Events in Baselland &amp; Basel-Stadt suchen
+          </h1>
+        </div>
+        <div class="card-body">
+          <form id="searchForm" novalidate>
+            <div class="row g-3">
+
+              <!-- Ortseingabe -->
+              <div class="col-12 col-md-5">
+                <label for="locationInput" class="form-label fw-semibold">
+                  <i class="bi bi-geo-alt me-1"></i>Ort (BL / BS)
+                </label>
+                <input
+                  type="text"
+                  id="locationInput"
+                  class="form-control"
+                  placeholder="z. B. Liestal, Sissach, Basel …"
+                  autocomplete="off"
+                  required
+                  aria-required="true" />
+                <div class="invalid-feedback">Bitte gib einen Ortsnamen ein.</div>
+              </div>
+
+              <!-- Radius-Auswahl -->
+              <div class="col-6 col-md-3">
+                <label for="radiusSelect" class="form-label fw-semibold">
+                  <i class="bi bi-circle me-1"></i>Radius
+                </label>
+                <select id="radiusSelect" class="form-select">
+                  <option value="5">5 km</option>
+                  <option value="10" selected>10 km</option>
+                  <option value="20">20 km</option>
+                  <option value="30">30 km</option>
+                </select>
+              </div>
+
+              <!-- Kategorie-Filter -->
+              <div class="col-6 col-md-4">
+                <label for="categorySelect" class="form-label fw-semibold">
+                  <i class="bi bi-tag me-1"></i>Kategorie
+                </label>
+                <select id="categorySelect" class="form-select">
+                  <option value="all">Alle</option>
+                  <option value="markets">Märkte &amp; Dorffeste</option>
+                  <option value="concerts">Konzerte &amp; Party</option>
+                  <option value="culture">Kultur &amp; Familie</option>
+                </select>
+              </div>
+
+              <!-- Suchen-Button -->
+              <div class="col-12 d-flex justify-content-end">
+                <button id="searchBtn" type="submit" class="btn btn-primary px-4">
+                  <i class="bi bi-search me-2"></i>Suchen
+                </button>
+              </div>
+
+            </div><!-- /.row -->
+          </form>
+        </div><!-- /.card-body -->
+      </div><!-- /.card -->
+    </section>
+    <!-- /SUCHBEREICH -->
+
+
+    <!-- ---------------------------------------------------------
+         LADE-SPINNER (anfangs versteckt)
+         --------------------------------------------------------- -->
+    <div
+      id="loadingSpinner"
+      class="d-none d-flex justify-content-center align-items-center my-5"
+      role="status"
+      aria-live="polite"
+      aria-label="Wird geladen …">
+      <div class="spinner-border text-primary" style="width: 3rem; height: 3rem;">
+        <span class="visually-hidden">Lädt …</span>
+      </div>
+      <span class="ms-3 fs-5 text-muted">Events werden geladen …</span>
+    </div>
+    <!-- /LADE-SPINNER -->
+
+
+    <!-- ---------------------------------------------------------
+         ALERT-BOX (anfangs versteckt)
+         --------------------------------------------------------- -->
+    <div
+      id="alertBox"
+      class="alert d-none mt-4"
+      role="alert"
+      aria-live="assertive">
+      <!-- Inhalt wird dynamisch per JS gesetzt -->
+    </div>
+    <!-- /ALERT-BOX -->
+
+
+    <!-- ---------------------------------------------------------
+         ERGEBNIS-SEKTION (anfangs versteckt)
+         --------------------------------------------------------- -->
+    <section
+      id="resultsSection"
+      class="d-none mt-4"
+      aria-label="Suchergebnisse">
+
+      <!-- Sortier-Info / Treffer-Anzahl -->
+      <div class="d-flex justify-content-between align-items-center mb-3">
+        <h2 id="resultsHeading" class="h5 mb-0 text-muted">
+          <i class="bi bi-list-ul me-1"></i>
+          <span id="resultsCount">0</span> Events gefunden
+          <small id="resultsSortInfo" class="text-muted fw-normal">(sortiert nach Distanz)</small>
+        </h2>
+        <!-- Platz für zukünftige Sortier-Controls -->
+      </div>
+
+      <!-- Events-Grid (Cards werden dynamisch eingefügt) -->
+      <div id="eventsContainer" class="row g-4">
+        <!-- Bootstrap-Cards werden hier per JavaScript generiert -->
+      </div>
+
+    </section>
+    <!-- /ERGEBNIS-SEKTION -->
+
+
+    <!-- ---------------------------------------------------------
+         DETAIL- & ÖV-ANREISE-SEKTION (anfangs versteckt)
+         --------------------------------------------------------- -->
+    <section
+      id="detailSection"
+      class="d-none mt-4"
+      aria-label="Event-Details und ÖV-Verbindungen">
+
+      <!-- Zurück-Button -->
+      <div class="mb-3">
+        <button id="backToResultsBtn" class="btn btn-outline-secondary btn-sm" type="button">
+          <i class="bi bi-arrow-left me-1"></i>Zurück zu den Ergebnissen
+        </button>
+      </div>
+
+      <div class="row g-4">
+
+        <!-- Linke Spalte: Event-Details -->
+        <div class="col-12 col-lg-7">
+          <div class="card shadow-sm h-100">
+            <div class="card-header bg-primary text-white d-flex justify-content-between align-items-center">
+              <h2 id="detailTitle" class="h5 mb-0">
+                <i class="bi bi-calendar2-event me-2"></i>Event-Details
+              </h2>
+              <!-- Merklisten-Button -->
+              <button
+                id="bookmarkEventBtn"
+                class="btn btn-sm btn-outline-light"
+                type="button"
+                aria-label="Event zur Merkliste hinzufügen">
+                <i id="bookmarkIcon" class="bi bi-bookmark me-1"></i>
+                <span id="bookmarkBtnLabel">Merken</span>
+              </button>
+            </div>
+            <div class="card-body">
+              <dl class="row mb-0">
+
+                <dt class="col-sm-4"><i class="bi bi-calendar3 me-1 text-primary"></i>Datum</dt>
+                <dd id="detailDate" class="col-sm-8">–</dd>
+
+                <dt class="col-sm-4"><i class="bi bi-geo-alt me-1 text-primary"></i>Ort</dt>
+                <dd id="detailLocation" class="col-sm-8">–</dd>
+
+                <dt class="col-sm-4"><i class="bi bi-signpost-split me-1 text-primary"></i>Distanz</dt>
+                <dd id="detailDistance" class="col-sm-8">–</dd>
+
+                <dt class="col-sm-4"><i class="bi bi-ticket-perforated me-1 text-primary"></i>Preis</dt>
+                <dd id="detailPrice" class="col-sm-8">–</dd>
+
+                <dt class="col-sm-4"><i class="bi bi-person-check me-1 text-primary"></i>Eintrittsalter</dt>
+                <dd id="detailAge" class="col-sm-8">–</dd>
+
+                <dt class="col-sm-4"><i class="bi bi-info-circle me-1 text-primary"></i>Beschreibung</dt>
+                <dd id="detailDescription" class="col-sm-8">–</dd>
+
+              </dl>
+            </div><!-- /.card-body -->
+          </div><!-- /.card -->
+        </div>
+        <!-- /Linke Spalte -->
+
+        <!-- Rechte Spalte: ÖV-Verbindungen -->
+        <div class="col-12 col-lg-5">
+          <div class="card shadow-sm h-100">
+            <div class="card-header bg-success text-white">
+              <h3 class="h5 mb-0">
+                <i class="bi bi-train-front me-2"></i>ÖV-Verbindungen
+              </h3>
+            </div>
+            <div class="card-body">
+
+              <!-- Lade-Spinner für ÖV (anfangs versteckt) -->
+              <div
+                id="transportSpinner"
+                class="d-none text-center py-3"
+                role="status"
+                aria-live="polite">
+                <div class="spinner-border spinner-border-sm text-success me-2"></div>
+                <span class="text-muted">Verbindungen werden geladen …</span>
+              </div>
+
+              <!-- ÖV-Verbindungs-Liste / -Tabelle -->
+              <div id="transportList">
+                <!-- Wird dynamisch per JS befüllt -->
+                <p class="text-muted mb-0">
+                  <i class="bi bi-info-circle me-1"></i>
+                  Klicke auf einen Event, um ÖV-Verbindungen anzuzeigen.
+                </p>
+              </div>
+
+            </div><!-- /.card-body -->
+          </div><!-- /.card -->
+        </div>
+        <!-- /Rechte Spalte -->
+
+      </div><!-- /.row -->
+    </section>
+    <!-- /DETAIL- & ÖV-ANREISE-SEKTION -->
+
+
+  </main>
+  <!-- /HAUPT-CONTAINER -->
+
+
+  <!-- ===========================================================
+       FOOTER
+       =========================================================== -->
+  <footer class="bg-light border-top mt-5 py-3">
+    <div class="container text-center text-muted small">
+      <p class="mb-1">
+        BLBS-Events &mdash; Modul-133-Projektarbeit
+      </p>
+      <p class="mb-0">
+        Datenquellen:
+        <a href="https://api3.geo.admin.ch" target="_blank" rel="noopener" class="text-muted">Swisstopo GeoAdmin</a> &middot;
+        <a href="https://eventfrog.ch" target="_blank" rel="noopener" class="text-muted">Eventfrog</a> &middot;
+        <a href="https://data.bs.ch" target="_blank" rel="noopener" class="text-muted">Open Data BS</a> &middot;
+        <a href="https://transport.opendata.ch" target="_blank" rel="noopener" class="text-muted">transport.opendata.ch</a>
+      </p>
+    </div>
+  </footer>
+  <!-- /FOOTER -->
+
+
+  <!-- ===========================================================
+       JAVASCRIPT – Reihenfolge ist wichtig!
+       1. jQuery 3.7.1 (full, min – NICHT slim, wegen $.ajax)
+       2. Bootstrap 5.3.3 JS Bundle (inkl. Popper)
+       3. Eigene Konfiguration (CONFIG)
+       4. Haupt-Applikationslogik
+       =========================================================== -->
+
+  <!-- jQuery 3.7.1 (vollständige Minified-Version) -->
+  <script
+    src="https://code.jquery.com/jquery-3.7.1.min.js"
+    integrity="sha256-/JqT3SQfawRcv/BIHPThkBvs0OEvtFFmqPF/lYI/Cxo="
+    crossorigin="anonymous"></script>
+
+  <!-- Bootstrap 5.3.3 JS Bundle (inkl. Popper.js) -->
+  <script
+    src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"
+    integrity="sha384-YvpcrYf0tY3lHB60NNkmXc4s9bIOgUxi8T/jzmM3rVNiOS+N7NHD6BTRK0CKX6M"
+    crossorigin="anonymous"></script>
+
+  <!-- Lokale Konfiguration (API-Keys) – MUSS vor app.js stehen! -->
+  <script src="js/config.js"></script>
+
+  <!-- Haupt-Applikationslogik -->
+  <script src="js/app.js"></script>
+
+</body>
+
+</html>
