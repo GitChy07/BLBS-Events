@@ -420,6 +420,73 @@ function normalizeEventUrl(rawUrl) {
 }
 
 /**
+ * Erzwingt HTTPS für Bild-URLs, um Mixed Content auf GitHub Pages (https://) zu verhindern.
+ *
+ * @param {string} rawUrl
+ * @returns {string}
+ */
+function enforceHttpsUrl(rawUrl) {
+  return rawUrl ? String(rawUrl).trim().replace(/^http:\/\//i, 'https://') : '';
+}
+
+/**
+ * Gibt die passende Bootstrap-Icon-Klasse für eine Event-Kategorie zurück.
+ *
+ * @param {string} kategorie
+ * @returns {string}
+ */
+function getKategorieIcon(kategorie) {
+  return {
+    markets:  'bi-shop text-success',
+    concerts: 'bi-music-note-beamed text-danger',
+    culture:  'bi-palette text-info',
+    all:      'bi-calendar-event text-primary'
+  }[kategorie] || 'bi-calendar-event text-primary';
+}
+
+/**
+ * Zweistufiger onerror-Fallback für Event-Bilder:
+ * 1. Bei erstem Ladefehler (z. B. Hotlink-Blockade): Bild über Cloudflare Worker Proxy nachladen
+ *    (gesteuert über data-proxy-tried="true", um Endlosschleifen zu verhindern).
+ * 2. Schlägt auch der Proxy-Versuch fehl: Sauberes Platzhalter-Banner mit Kategorie-Icon anzeigen.
+ *
+ * @param {HTMLImageElement} imgEl
+ * @param {string} [kategorieIcon='bi-calendar-event text-primary']
+ */
+function handleEventImageError(imgEl, kategorieIcon) {
+  if (!imgEl) return;
+
+  const iconClass   = kategorieIcon || 'bi-calendar-event text-primary';
+  const cleanImgUrl = enforceHttpsUrl(
+    imgEl.getAttribute('data-original-src') || imgEl.getAttribute('src') || ''
+  );
+
+  // Stufe 1: Erster Fehler -> über Cloudflare Worker Proxy nachladen
+  if (imgEl.getAttribute('data-proxy-tried') !== 'true' && cleanImgUrl) {
+    imgEl.setAttribute('data-proxy-tried', 'true');
+    imgEl.src = 'https://blbs-event-proxy.mianizzda.workers.dev/?url=' + encodeURIComponent(cleanImgUrl);
+    return;
+  }
+
+  // Stufe 2: Auch der Proxy-Versuch schlug fehl -> sauberes Platzhalter-Banner anzeigen
+  imgEl.onerror = null;
+
+  if (imgEl.id === 'detailImage') {
+    $('#detailImageWrap')
+      .html(
+        '<div class="d-flex align-items-center justify-content-center bg-light" style="height:180px;">' +
+          '<i class="bi ' + iconClass + '" style="font-size:3.5rem;"></i>' +
+        '</div>'
+      )
+      .removeClass('d-none');
+  } else if (imgEl.parentElement) {
+    imgEl.parentElement.innerHTML =
+      '<i class="bi ' + iconClass + '" style="font-size:3rem;"></i>';
+  }
+}
+window.handleEventImageError = handleEventImageError;
+
+/**
  * Bereinigt HTML-Beschreibungen (z. B. descriptionAsHTML) von potenziell unsicheren Tags/Attributen.
  *
  * @param {string} html
@@ -878,13 +945,14 @@ function fetchEventfrog(lat, lng, radius, category) {
                         getI18n(evt.beschreibung) ||
                         '';
 
-      // Event-Bild aus emblemToShow.url auslesen (Fallback auf weitere Bildfelder)
-      const bild = (evt.emblemToShow && evt.emblemToShow.url) ||
-                   evt.imageUrl ||
-                   (evt.image && (typeof evt.image === 'string' ? evt.image : evt.image.url)) ||
-                   (Array.isArray(evt.images) && evt.images.length > 0 && (typeof evt.images[0] === 'string' ? evt.images[0] : evt.images[0].url)) ||
-                   evt.bild ||
-                   '';
+      // Event-Bild aus emblemToShow.url auslesen & HTTPS erzwingen (Mixed Content auf GitHub Pages verhindern)
+      const rawUrl = (evt.emblemToShow && evt.emblemToShow.url) ||
+                     evt.imageUrl ||
+                     (evt.image && (typeof evt.image === 'string' ? evt.image : evt.image.url)) ||
+                     (Array.isArray(evt.images) && evt.images.length > 0 && (typeof evt.images[0] === 'string' ? evt.images[0] : evt.images[0].url)) ||
+                     evt.bild ||
+                     '';
+      const cleanImgUrl = rawUrl ? String(rawUrl).trim().replace(/^http:\/\//i, 'https://') : '';
 
       // Direkte Eventfrog-Links (ev.url / ev.presaleLink)
       const eventUrl    = normalizeEventUrl(getI18n(evt.url) || evt.eventUrl || '');
@@ -909,7 +977,7 @@ function fetchEventfrog(lat, lng, radius, category) {
         shortDescription: shortDesc,
         descriptionHtml:  descHtml,
         description:      descText,
-        imageUrl:         bild,
+        imageUrl:         cleanImgUrl,
         url:              eventUrl,
         presaleLink:      presaleLink,
         distance:         distanzWert,
@@ -1179,8 +1247,10 @@ function fetchOpenDataBS(searchLat, searchLng, radius, category) {
             'Öffentliche Veranstaltung im Kanton Basel-Stadt.'
           ).trim();
 
-          // 7. Bild
-          const bildUrl = eintrag.bild_url || eintrag.image_url || eintrag.bild || eintrag.image || '';
+          // 7. Bild (HTTPS erzwingen)
+          const bildUrl = enforceHttpsUrl(
+            eintrag.bild_url || eintrag.image_url || eintrag.bild || eintrag.image || ''
+          );
 
           // 8. Eindeutige ID
           const id = eintrag.termin_key ||
@@ -1354,7 +1424,7 @@ function renderEvents(events) {
     const ort        = evt.location || '–';
     const kategorie  = evt.category || 'all';
     const distanz    = typeof evt.distance === 'number' ? evt.distance + ' km' : (evt.distance || '–');
-    const bildUrl    = evt.imageUrl || '';
+    const bildUrl     = enforceHttpsUrl(evt.imageUrl || '');
     const kurzInfo   = evt.shortDescription || '';
     const preisInfo  = evt.price && evt.price !== 'k. A.' ? evt.price : '';
     const linkUrl    = evt.url || evt.presaleLink || '';
@@ -1379,12 +1449,7 @@ function renderEvents(events) {
     }[kategorie] || kategorie;
 
     // Passendes Kategorie-Icon als Platzhalter (ohne kaputtes <img>)
-    const kategorieIcon = {
-      markets:  'bi-shop text-success',
-      concerts: 'bi-music-note-beamed text-danger',
-      culture:  'bi-palette text-info',
-      all:      'bi-calendar-event text-primary'
-    }[kategorie] || 'bi-calendar-event text-primary';
+    const kategorieIcon = getKategorieIcon(kategorie);
 
     // Responsive Card erzeugen (col-md-6 col-lg-4)
     const $card = $(
@@ -1393,12 +1458,13 @@ function renderEvents(events) {
              'data-event-index="' + index + '" role="button" tabindex="0" ' +
              'aria-label="Event: ' + esc(titel) + '">' +
 
-          // Bild (referrerpolicy="no-referrer" + sauberer onerror-Fallback auf Icon)
+          // Bild (HTTPS erzwungen, referrerpolicy="no-referrer" + zweistufiger onerror-Fallback über Proxy)
           '<div class="card-img-top d-flex align-items-center justify-content-center bg-light border-bottom overflow-hidden" style="height:160px;">' +
             (bildUrl
-              ? '<img referrerpolicy="no-referrer" src="' + esc(bildUrl) + '" class="w-100 h-100" ' +
-                'alt="' + esc(titel) + '" style="object-fit:cover;" ' +
-                'onerror="this.onerror=null;this.parentElement.innerHTML=\'<i class=\\\'bi ' + kategorieIcon + '\\\' style=\\\'font-size:3rem;\\\'></i>\';">'
+              ? '<img referrerpolicy="no-referrer" src="' + esc(bildUrl) + '" ' +
+                'data-original-src="' + esc(bildUrl) + '" class="w-100 h-100" ' +
+                'style="object-fit:cover;" alt="' + esc(titel) + '" ' +
+                'onerror="handleEventImageError(this, \'' + kategorieIcon + '\');">'
               : '<i class="bi ' + kategorieIcon + '" style="font-size:3rem;"></i>') +
           '</div>' +
 
@@ -1525,21 +1591,24 @@ function showEventDetails(eventObj) {
     '<i class="bi bi-calendar2-event me-2"></i>' + esc(eventObj.title || 'Event-Details')
   );
 
-  // Event-Bild in der Detailansicht (mit referrerpolicy="no-referrer" & Fallback)
+  // Event-Bild in der Detailansicht (HTTPS, referrerpolicy="no-referrer" & zweistufiger Proxy-Fallback)
+  const cleanImgUrl    = enforceHttpsUrl(eventObj.imageUrl || '');
+  const kategorieIcon  = getKategorieIcon(eventObj.category || 'all');
   const $detailImgWrap = $('#detailImageWrap');
-  const $detailImg     = $('#detailImage');
-  $detailImg.off('error');
-  if (eventObj.imageUrl) {
-    $detailImg
-      .attr('src', eventObj.imageUrl)
-      .attr('alt', eventObj.title || 'Event-Bild')
-      .on('error', function () {
-        $detailImgWrap.addClass('d-none');
-      });
-    $detailImgWrap.removeClass('d-none');
+
+  if (cleanImgUrl) {
+    $detailImgWrap
+      .html(
+        '<img id="detailImage" referrerpolicy="no-referrer" ' +
+        'src="' + esc(cleanImgUrl) + '" ' +
+        'data-original-src="' + esc(cleanImgUrl) + '" ' +
+        'alt="' + esc(eventObj.title || 'Event-Bild') + '" ' +
+        'class="w-100" style="max-height: 260px; object-fit: cover;" ' +
+        'onerror="handleEventImageError(this, \'' + kategorieIcon + '\');">'
+      )
+      .removeClass('d-none');
   } else {
-    $detailImg.removeAttr('src').attr('alt', '');
-    $detailImgWrap.addClass('d-none');
+    $detailImgWrap.empty().addClass('d-none');
   }
 
   $('#detailDate').text(eventObj.date        || '–');

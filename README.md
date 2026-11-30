@@ -52,7 +52,7 @@ BLBS-Events/
 ### Schritt 1 – Repository klonen
 
 ```bash
-git clone <dein-repo-url>
+git clone https://github.com/GitChy07/BLBS-Events
 cd BLBS-Events
 ```
 
