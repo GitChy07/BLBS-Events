@@ -389,6 +389,141 @@ function esc(wert) {
   return $('<div>').text(String(wert || '')).html();
 }
 
+/**
+ * Liest mehrsprachige Eventfrog-Objekte ({ de: "...", en: "..." }) oder Strings sicher aus.
+ *
+ * @param {*} val
+ * @returns {string}
+ */
+function getI18n(val) {
+  if (val === undefined || val === null) return '';
+  if (typeof val === 'string') return val.trim();
+  if (typeof val === 'object') {
+    return String(val.de || val.en || val.fr || val.it || Object.values(val)[0] || '').trim();
+  }
+  return String(val).trim();
+}
+
+/**
+ * Normalisiert und validiert Eventfrog-URLs (relative Pfade werden mit https://eventfrog.ch ergänzt).
+ * Blockiert unsichere Protokolle wie javascript:.
+ *
+ * @param {string} rawUrl
+ * @returns {string}
+ */
+function normalizeEventUrl(rawUrl) {
+  const s = String(rawUrl || '').trim();
+  if (!s) return '';
+  if (s.startsWith('/')) return 'https://eventfrog.ch' + s;
+  if (/^https?:\/\//i.test(s)) return s;
+  return '';
+}
+
+/**
+ * Bereinigt HTML-Beschreibungen (z. B. descriptionAsHTML) von potenziell unsicheren Tags/Attributen.
+ *
+ * @param {string} html
+ * @returns {string}
+ */
+function sanitizeHtml(html) {
+  if (!html) return '';
+  const $tmp = $('<div>').html(String(html));
+  $tmp.find('script, iframe, object, embed, form, style, link, meta').remove();
+  $tmp.find('*').each(function () {
+    const el = this;
+    Array.from(el.attributes).forEach(function (attr) {
+      const name = attr.name.toLowerCase();
+      const val  = String(attr.value || '').trim().toLowerCase();
+      if (name.startsWith('on')) {
+        el.removeAttribute(attr.name);
+      } else if ((name === 'href' || name === 'src') && val.startsWith('javascript:')) {
+        el.removeAttribute(attr.name);
+      }
+    });
+    if (el.tagName === 'A') {
+      el.setAttribute('target', '_blank');
+      el.setAttribute('rel', 'noopener noreferrer');
+    }
+  });
+  return $tmp.html();
+}
+
+/**
+ * Formatiert Start- und Enddatum (ev.begin / ev.end) ins Schweizer Format.
+ *
+ * @param {string|null} beginIso
+ * @param {string|null} [endIso]
+ * @returns {string}
+ */
+function formatDatumBereich(beginIso, endIso) {
+  if (!beginIso && !endIso) return '–';
+  if (!beginIso) return formatDatum(endIso);
+  if (!endIso) return formatDatum(beginIso);
+
+  try {
+    const start = new Date(beginIso);
+    const end   = new Date(endIso);
+    if (isNaN(start.getTime()) || isNaN(end.getTime())) {
+      return formatDatum(beginIso);
+    }
+
+    const sameDay =
+      start.getFullYear() === end.getFullYear() &&
+      start.getMonth()    === end.getMonth() &&
+      start.getDate()     === end.getDate();
+
+    if (sameDay) {
+      const startStr = start.toLocaleString('de-CH', {
+        day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit'
+      });
+      const endTimeStr = end.toLocaleTimeString('de-CH', { hour: '2-digit', minute: '2-digit' });
+      return startStr + ' – ' + endTimeStr + ' Uhr';
+    }
+
+    return formatDatum(beginIso) + ' bis ' + formatDatum(endIso);
+  } catch (e) {
+    return formatDatum(beginIso);
+  }
+}
+
+/**
+ * Formatiert den Ticketpreis eines Eventfrog-Events (unterstützt lowestTicketPrice als Zahl, Objekt oder String).
+ *
+ * @param {Object} evt
+ * @returns {string}
+ */
+function formatEventfrogPrice(evt) {
+  if (!evt) return 'k. A.';
+  if (evt.isFree === true) return 'Kostenlos';
+
+  const raw = evt.lowestTicketPrice !== undefined && evt.lowestTicketPrice !== null
+    ? evt.lowestTicketPrice
+    : (evt.price !== undefined && evt.price !== null
+      ? evt.price
+      : (evt.preis !== undefined && evt.preis !== null ? evt.preis : evt.ticketPrice));
+
+  if (raw === undefined || raw === null || raw === '') return 'k. A.';
+
+  if (typeof raw === 'number') {
+    if (isNaN(raw)) return 'k. A.';
+    return raw === 0 ? 'Kostenlos (CHF 0.00)' : 'ab CHF ' + raw.toFixed(2);
+  }
+
+  if (typeof raw === 'object') {
+    const numVal = raw.amount ?? raw.value ?? raw.price;
+    const curr   = raw.currency || 'CHF';
+    if (numVal !== undefined && numVal !== null && !isNaN(Number(numVal))) {
+      const n = Number(numVal);
+      return n === 0 ? 'Kostenlos (' + curr + ' 0.00)' : 'ab ' + curr + ' ' + n.toFixed(2);
+    }
+    const i18nPrice = getI18n(raw);
+    return i18nPrice || 'k. A.';
+  }
+
+  const str = String(raw).trim();
+  return str || 'k. A.';
+}
+
 
 // ===========================================================================
 // FUNKTION: searchLocation – API 1 (api3.geo.admin.ch) – C6, C7, C8
@@ -496,6 +631,105 @@ function fetchEvents(lat, lng, radius, category) {
 }
 
 /**
+ * Lädt Location-Details (/public/v1/locations) als Batch-Request (max. 100 IDs pro Aufruf)
+ * über den Cloudflare Worker Proxy und erstellt eine Lookup-Map (locationsById).
+ *
+ * @param {Array<string>} locationIds
+ * @param {Function} callback – Wird mit locationsById-Objekt aufgerufen.
+ */
+function fetchEventfrogLocations(locationIds, callback) {
+  if (!Array.isArray(locationIds) || locationIds.length === 0) {
+    callback({});
+    return;
+  }
+
+  const MAX_IDS_PER_CALL = 100;
+  const chunks = [];
+  for (let i = 0; i < locationIds.length; i += MAX_IDS_PER_CALL) {
+    chunks.push(locationIds.slice(i, i + MAX_IDS_PER_CALL));
+  }
+
+  const locationsById = {};
+  let pending         = chunks.length;
+  let firstLogged     = false;
+
+  chunks.forEach(function (chunk) {
+    const queryParams = chunk.map(function (id) {
+      return 'id=' + encodeURIComponent(id);
+    }).join('&');
+
+    const locationsUrl = 'https://api.eventfrog.net/public/v1/locations?' + queryParams;
+    console.log('[fetchEventfrogLocations] Lade ' + chunk.length + ' Locations via Proxy:', locationsUrl);
+
+    const ajaxOpts = {
+      url: 'https://blbs-event-proxy.mianizzda.workers.dev/?url=' + encodeURIComponent(locationsUrl),
+      method: 'GET',
+      dataType: 'json',
+      success: function (locResponse) {
+        const locs = Array.isArray(locResponse)
+          ? locResponse
+          : (locResponse && (locResponse.locations || locResponse.data || locResponse.items || [])) || [];
+
+        if (!firstLogged && locs.length > 0) {
+          firstLogged = true;
+          console.log('[fetchEventfrogLocations] Erstes Location-Objekt zur Feldnamen-Kontrolle:', locs[0]);
+        }
+
+        locs.forEach(function (loc) {
+          if (!loc || typeof loc !== 'object') return;
+          const locId = String(loc.id || loc.locationId || '').trim();
+          if (!locId) return;
+
+          const rawLat = parseFloat(
+            loc.lat ?? loc.latitude ??
+            (loc.geo && (loc.geo.lat ?? loc.geo.latitude)) ??
+            (loc.coordinates && (loc.coordinates.lat ?? loc.coordinates.latitude)) ??
+            NaN
+          );
+          const rawLng = parseFloat(
+            loc.lng ?? loc.lon ?? loc.longitude ??
+            (loc.geo && (loc.geo.lng ?? loc.geo.lon ?? loc.geo.longitude)) ??
+            (loc.coordinates && (loc.coordinates.lng ?? loc.coordinates.lon ?? loc.coordinates.longitude)) ??
+            NaN
+          );
+
+          const streetBase = getI18n(loc.street || loc.address || loc.strasse);
+          const streetNum  = loc.houseNumber || loc.streetNumber || loc.hausnummer || '';
+          const street     = [streetBase, streetNum].filter(Boolean).join(' ').trim();
+
+          locationsById[locId] = {
+            id:     locId,
+            name:   getI18n(loc.name || loc.title || loc.bezeichnung),
+            street: street,
+            zip:    String(loc.zip || loc.postalCode || loc.plz || '').trim(),
+            city:   getI18n(loc.city || loc.town || loc.ort),
+            lat:    !isNaN(rawLat) ? rawLat : null,
+            lng:    !isNaN(rawLng) ? rawLng : null
+          };
+        });
+      },
+      error: function (xhr, status, fehler) {
+        console.warn('[fetchEventfrogLocations] Location-Nachladen fehlgeschlagen (HTTP ' + (xhr.status || status) + ':', fehler + ')');
+      },
+      complete: function () {
+        pending -= 1;
+        if (pending === 0) {
+          callback(locationsById);
+        }
+      }
+    };
+
+    if (apiKey) {
+      ajaxOpts.headers = {
+        'Authorization': 'Bearer ' + apiKey
+      };
+    }
+
+    $.ajax(ajaxOpts);
+  });
+}
+
+/**
  * Pfad A: Eventfrog Public API v1 Abfrage (via Cloudflare Worker Proxy)
  * Funktioniert sowohl lokal (optional mit js/config.js) als auch live auf GitHub Pages
  * (ohne js/config.js, da der Worker den API-Key serverseitig als Secret einfügt).
@@ -511,7 +745,209 @@ function fetchEventfrog(lat, lng, radius, category) {
 
   console.log('[fetchEvents] Rufe Eventfrog-API via Cloudflare Worker Proxy ab:', targetUrl);
 
-  let wirdFallbackGeladen = false;
+  let wirdWeiterGeladen = false;
+
+  // Hilfsfunktion: Events mit nachgeladenen Locations verarbeiten, filtern und rendern
+  function verarbeiteEventfrogEvents(rohdaten, locationsById) {
+    const gemappt = rohdaten.map(function (evt, i) {
+      // Titel (ev.title?.de || ev.title?.en || Fallback)
+      const eventTitle = (evt.title && (evt.title.de || evt.title.en)) ||
+                         getI18n(evt.title) ||
+                         getI18n(evt.name) ||
+                         getI18n(evt.bezeichnung) ||
+                         'Unbekannter Event';
+
+      // Zugehörige Location aus locationsById ermitteln (via locationIds / locationId)
+      const eventLocIds = Array.isArray(evt.locationIds)
+        ? evt.locationIds
+        : (evt.locationId ? [evt.locationId] : []);
+
+      let matchedLoc = null;
+      for (let idx = 0; idx < eventLocIds.length; idx++) {
+        const lid = String(eventLocIds[idx] || '').trim();
+        if (lid && locationsById[lid]) {
+          matchedLoc = locationsById[lid];
+          break;
+        }
+      }
+
+      // Koordinaten aus matchedLoc oder direkt vom Event auslesen
+      let rawLat = NaN;
+      let rawLng = NaN;
+
+      if (matchedLoc && matchedLoc.lat !== null && matchedLoc.lng !== null) {
+        rawLat = matchedLoc.lat;
+        rawLng = matchedLoc.lng;
+      } else {
+        rawLat = parseFloat(
+          evt.lat ?? (evt.location && evt.location.lat) ?? evt.latitude ?? 0
+        );
+        rawLng = parseFloat(
+          evt.lng ?? (evt.location && evt.location.lng) ?? evt.longitude ?? 0
+        );
+      }
+
+      const hasOwnCoords = !isNaN(rawLat) && !isNaN(rawLng) && (rawLat !== 0 || rawLng !== 0);
+
+      let eventLat = rawLat;
+      let eventLng = rawLng;
+      let distanzWert = null;
+      let distanzNum  = 0;
+
+      if (hasOwnCoords) {
+        distanzNum  = calculateDistance(lat, lng, eventLat, eventLng);
+        distanzWert = distanzNum; // Number in km
+      } else {
+        // Such-Koordinaten als Fallback, falls keine Location-Koordinaten vorhanden sind
+        eventLat    = lat;
+        eventLng    = lng;
+        distanzNum  = 0;
+        distanzWert = 'Im Umkreis (< ' + radius + ' km)';
+      }
+
+      // Ortsbezeichnung & ÖV-Zieladresse zusammenstellen
+      const locAlias = getI18n(evt.locationAlias);
+      let ort             = '–';
+      let ortName         = '';
+      let transportTarget = '';
+
+      if (matchedLoc) {
+        const locName = matchedLoc.name || locAlias;
+        const zipCity = [matchedLoc.zip, matchedLoc.city].filter(Boolean).join(' ');
+        ort           = [locName, matchedLoc.street, zipCity].filter(Boolean).join(', ') || '–';
+        ortName       = locName || zipCity || ort;
+        // Für ÖV-Suche (transport.opendata.ch) möglichst exakte Adresse + PLZ/Ort übergeben
+        transportTarget = [matchedLoc.street, zipCity].filter(Boolean).join(', ') ||
+                          [locName, zipCity].filter(Boolean).join(', ') ||
+                          ortName;
+      } else if (typeof evt.location === 'string') {
+        ort             = evt.location.trim();
+        ortName         = ort;
+        transportTarget = ort;
+      } else if (evt.location && typeof evt.location === 'object') {
+        const locObjName = getI18n(evt.location.name);
+        const locCity    = getI18n(evt.location.city);
+        const locZip     = String(evt.location.zip || evt.location.postalCode || '').trim();
+        const locStreet  = getI18n(evt.location.address || evt.location.street);
+        const zipCity    = [locZip, locCity].filter(Boolean).join(' ');
+
+        ortName         = locAlias || locObjName || zipCity || '';
+        ort             = [locObjName || locAlias, locStreet, zipCity].filter(Boolean).join(', ') || '–';
+        transportTarget = [locStreet, zipCity].filter(Boolean).join(', ') || [ortName, zipCity].filter(Boolean).join(', ') || ort;
+      } else if (locAlias) {
+        ort             = locAlias;
+        ortName         = locAlias;
+        transportTarget = locAlias;
+      } else if (evt.locationName) {
+        ort             = getI18n(evt.locationName);
+        ortName         = ort;
+        transportTarget = ort;
+      } else if (evt.ort) {
+        ort             = getI18n(evt.ort);
+        ortName         = ort;
+        transportTarget = ort;
+      }
+
+      // Start- & Endzeit (ev.begin / ev.end bevorzugt)
+      const rawBegin = evt.begin || evt.startDate || evt.datum || evt.date_start || '';
+      const rawEnd   = evt.end   || evt.endDate   || '';
+
+      // Kategorie
+      const rawKat = (evt.category && typeof evt.category === 'object' ? getI18n(evt.category.name || evt.category.title || evt.category) : evt.category) ||
+                     (evt.rubric && typeof evt.rubric === 'object' ? getI18n(evt.rubric.name || evt.rubric.title || evt.rubric) : evt.rubric) ||
+                     evt.kategorie || '';
+
+      // Ticketpreis (ev.lowestTicketPrice bevorzugt)
+      const preis = formatEventfrogPrice(evt);
+
+      // Veranstalter
+      const organizer = getI18n(evt.organizerName) ||
+                        (evt.organizer && getI18n(evt.organizer.name)) ||
+                        getI18n(evt.veranstalter) ||
+                        '';
+
+      // Kurzbeschreibung & Detailbeschreibung (ev.shortDescription?.de, ev.descriptionAsHTML?.de)
+      const shortDesc = (evt.shortDescription && (evt.shortDescription.de || evt.shortDescription.en)) ||
+                        getI18n(evt.shortDescription) ||
+                        '';
+      const descHtml  = (evt.descriptionAsHTML && (evt.descriptionAsHTML.de || evt.descriptionAsHTML.en)) ||
+                        getI18n(evt.descriptionAsHTML) ||
+                        '';
+      const descText  = getI18n(evt.description) ||
+                        shortDesc ||
+                        getI18n(evt.beschreibung) ||
+                        '';
+
+      // Event-Bild aus emblemToShow.url auslesen (Fallback auf weitere Bildfelder)
+      const bild = (evt.emblemToShow && evt.emblemToShow.url) ||
+                   evt.imageUrl ||
+                   (evt.image && (typeof evt.image === 'string' ? evt.image : evt.image.url)) ||
+                   (Array.isArray(evt.images) && evt.images.length > 0 && (typeof evt.images[0] === 'string' ? evt.images[0] : evt.images[0].url)) ||
+                   evt.bild ||
+                   '';
+
+      // Direkte Eventfrog-Links (ev.url / ev.presaleLink)
+      const eventUrl    = normalizeEventUrl(getI18n(evt.url) || evt.eventUrl || '');
+      const presaleLink = normalizeEventUrl(getI18n(evt.presaleLink) || evt.ticketUrl || '');
+
+      // Abgesagte Events erkennen
+      const isCancelled = evt.cancelled === true || evt.status === 'cancelled' || evt.isCancelled === true;
+
+      return {
+        id:               evt.id || evt.eventId || ('ef-' + i),
+        title:            eventTitle,
+        date:             formatDatumBereich(rawBegin, rawEnd),
+        location:         ort,
+        locationName:     ortName || ort,
+        transportTarget:  transportTarget || ortName || ort,
+        lat:              eventLat,
+        lng:              eventLng,
+        category:         mappeKategorie(rawKat + ' ' + eventTitle + ' ' + shortDesc),
+        price:            preis,
+        organizer:        organizer,
+        minAge:           evt.minAge || evt.mindestalter || null,
+        shortDescription: shortDesc,
+        descriptionHtml:  descHtml,
+        description:      descText,
+        imageUrl:         bild,
+        url:              eventUrl,
+        presaleLink:      presaleLink,
+        distance:         distanzWert,
+        distanceNum:      distanzNum,
+        hasOwnCoords:     hasOwnCoords,
+        cancelled:        isCancelled
+      };
+    });
+
+    // Filtern: Abgesagte Events entfernen, Kategorie prüfen, Distanz mit Puffer prüfen
+    const verarbeitet = gemappt
+      .filter(function (evt) {
+        if (evt.cancelled) return false;
+
+        const passtKat = category === 'all' || evt.category === category;
+        if (!passtKat) return false;
+
+        const passtRad = evt.hasOwnCoords ? (evt.distanceNum <= radius * 1.25) : true;
+        return passtRad;
+      })
+      .sort(function (a, b) {
+        return a.distanceNum - b.distanceNum;
+      });
+
+    if (verarbeitet.length === 0) {
+      console.info('[fetchEventfrog] Keine Events nach Filter. Versuche Fallback auf Open Data BS...');
+      fetchOpenDataBS(lat, lng, radius, category);
+      return;
+    }
+
+    appState.events       = verarbeitet;
+    appState.lastSearchAt = new Date().toISOString();
+    saveStateToStorage(appState);
+
+    toggleLoading(false);
+    zeigeDatenquellenBadge('eventfrog');
+    renderEvents(verarbeitet);
+  }
 
   // 3. AJAX-Aufruf über eigenen Cloudflare Worker als CORS-Proxy
   const ajaxOptions = {
@@ -527,190 +963,44 @@ function fetchEventfrog(lat, lng, radius, category) {
       // Verarbeite das zurückgegebene Array aus response.events
       const rohdaten = response && response.events ? response.events : [];
 
-      // Zur Kontrolle in der Console ausgeben, wie viele rohe Events Eventfrog vor dem Filtern zurückgibt
       console.log('[fetchEventfrog] Empfangene rohe Events von Eventfrog (response.events.length):', rohdaten.length);
+      if (rohdaten.length > 0) {
+        console.log('[fetchEventfrog] Erstes Event-Objekt zur Feldnamen-Kontrolle:', rohdaten[0]);
+      }
 
       if (!Array.isArray(rohdaten) || rohdaten.length === 0) {
         console.info('[fetchEventfrog] Eventfrog lieferte keine Events in response.events. Wechsle zu Open Data BS Fallback...');
-        wirdFallbackGeladen = true;
+        wirdWeiterGeladen = true;
         fetchOpenDataBS(lat, lng, radius, category);
         return;
       }
 
-      // Eventfrog-Daten normalisieren in einheitliches Event-Format
-      const gemappt = rohdaten.map(function (evt, i) {
-        // Hilfsfunktion: Mehrsprachige Eventfrog-Objekte ({ de: "...", en: "..." }) oder Strings auslesen
-        function getI18n(val) {
-          if (!val) return '';
-          if (typeof val === 'string') return val.trim();
-          if (typeof val === 'object') {
-            return (val.de || val.en || val.fr || val.it || Object.values(val)[0] || '').trim();
+      // Alle eindeutigen locationIds aus den Events sammeln
+      const uniqueLocationIds = [];
+      const seenLocationIds   = new Set();
+
+      rohdaten.forEach(function (evt) {
+        const ids = Array.isArray(evt.locationIds)
+          ? evt.locationIds
+          : (evt.locationId ? [evt.locationId] : []);
+        ids.forEach(function (rawId) {
+          if (rawId === undefined || rawId === null) return;
+          const idStr = String(rawId).trim();
+          if (idStr && !seenLocationIds.has(idStr)) {
+            seenLocationIds.add(idStr);
+            uniqueLocationIds.push(idStr);
           }
-          return String(val).trim();
-        }
-
-        // Titel (unterstützt ev.title?.de || ev.title?.en || ev.title)
-        const eventTitle = getI18n(evt.title) || getI18n(evt.name) || getI18n(evt.bezeichnung) || 'Unbekannter Event';
-
-        // Koordinaten (top-level oder in location-Objekt)
-        let rawLat = parseFloat(
-          evt.lat ||
-          (evt.location && evt.location.lat) ||
-          evt.latitude ||
-          0
-        );
-        let rawLng = parseFloat(
-          evt.lng ||
-          (evt.location && evt.location.lng) ||
-          evt.longitude ||
-          0
-        );
-
-        // Prüfen, ob echte eigene Geokoordinaten vorliegen
-        const hasOwnCoords = !isNaN(rawLat) && !isNaN(rawLng) && (rawLat !== 0 || rawLng !== 0);
-
-        let eventLat = rawLat;
-        let eventLng = rawLng;
-        let distanzWert = null;
-        let distanzNum = 0;
-
-        if (hasOwnCoords) {
-          distanzNum = calculateDistance(lat, lng, eventLat, eventLng);
-          distanzWert = distanzNum; // Number in km
-        } else {
-          // Eventfrog filtert bereits serverseitig nach lat/lng/r!
-          // Such-Koordinaten als Fallback setzen und Distanz als "Im Umkreis" markieren
-          eventLat = lat;
-          eventLng = lng;
-          distanzNum = 0;
-          distanzWert = 'Im Umkreis (< ' + radius + ' km)';
-        }
-
-        // Ortsbezeichnung (unterstützt locationAlias, location.name, location.city, location.address)
-        const locAlias = getI18n(evt.locationAlias);
-        let ort = '–';
-        let ortName = '';
-
-        if (typeof evt.location === 'string') {
-          ort = evt.location.trim();
-          ortName = ort;
-        } else if (evt.location && typeof evt.location === 'object') {
-          const locObjName = getI18n(evt.location.name);
-          const locCity    = getI18n(evt.location.city);
-          const locStreet  = getI18n(evt.location.address || evt.location.street);
-
-          ortName = locAlias || locObjName || locCity || '';
-          ort = [locObjName || locAlias, locStreet, locCity].filter(Boolean).join(', ') || '–';
-        } else if (locAlias) {
-          ort = locAlias;
-          ortName = locAlias;
-        } else if (evt.locationName) {
-          ort = getI18n(evt.locationName);
-          ortName = ort;
-        } else if (evt.ort) {
-          ort = getI18n(evt.ort);
-          ortName = ort;
-        }
-
-        // Datum
-        const rawDate = evt.startDate || evt.begin || evt.datum || evt.date_start || '';
-
-        // Kategorie
-        const rawKat = (evt.category && typeof evt.category === 'object' ? getI18n(evt.category.name || evt.category.title || evt.category) : evt.category) ||
-                       (evt.rubric && typeof evt.rubric === 'object' ? getI18n(evt.rubric.name || evt.rubric.title || evt.rubric) : evt.rubric) ||
-                       evt.kategorie || '';
-
-        // Preis
-        let preis = 'k. A.';
-        if (evt.price !== undefined && evt.price !== null) {
-          preis = typeof evt.price === 'number' ? 'CHF ' + evt.price : String(evt.price);
-        } else if (evt.preis) {
-          preis = String(evt.preis);
-        } else if (evt.ticketPrice) {
-          preis = String(evt.ticketPrice);
-        }
-
-        // Beschreibung (unterstützt description?.de / shortDescription?.de)
-        const beschreibung = getI18n(evt.description) ||
-                             getI18n(evt.shortDescription) ||
-                             getI18n(evt.beschreibung) ||
-                             '';
-
-        // Bild
-        let bild = '';
-        if (evt.imageUrl) {
-          bild = evt.imageUrl;
-        } else if (evt.image) {
-          bild = typeof evt.image === 'string' ? evt.image : (evt.image.url || '');
-        } else if (Array.isArray(evt.images) && evt.images.length > 0) {
-          bild = typeof evt.images[0] === 'string' ? evt.images[0] : (evt.images[0].url || '');
-        } else if (evt.bild) {
-          bild = evt.bild;
-        }
-
-        // Abgesagte Events erkennen
-        const isCancelled = evt.cancelled === true || evt.status === 'cancelled' || evt.isCancelled === true;
-
-        return {
-          id:           evt.id          || evt.eventId        || ('ef-' + i),
-          title:        eventTitle,
-          date:         formatDatum(rawDate),
-          location:     ort,
-          locationName: ortName || ort,
-          lat:          eventLat,
-          lng:          eventLng,
-          category:     mappeKategorie(rawKat + ' ' + eventTitle),
-          price:        preis,
-          minAge:       evt.minAge      || evt.mindestalter   || null,
-          description:  beschreibung,
-          imageUrl:     bild,
-          distance:     distanzWert,
-          distanceNum:  distanzNum,
-          hasOwnCoords: hasOwnCoords,
-          cancelled:    isCancelled
-        };
+        });
       });
 
-      // Filtern gemäss Anforderungen:
-      // 1. Nur abgesagte Events (ev.cancelled === true) herausfiltern
-      // 2. Kategorie-Filter anwenden (falls gewählt)
-      // 3. Eventfrog filtert bereits serverseitig! Wenn keine eigenen Koordinaten da sind, nicht verwerfen.
-      const verarbeitet = gemappt
-        .filter(function (evt) {
-          // Abgesagte Events ignorieren
-          if (evt.cancelled) {
-            return false;
-          }
-
-          // Kategorie-Filter
-          const passtKat = category === 'all' || evt.category === category;
-          if (!passtKat) {
-            return false;
-          }
-
-          // Distanz-Filter: Wenn eigene Koordinaten vorhanden sind, prüfen (mit Puffer für Stadtgrenzen)
-          // Wenn keine eigenen Koordinaten vorhanden sind, vertrauen wir der serverseitigen Umkreissuche
-          const passtRad = evt.hasOwnCoords ? (evt.distanceNum <= radius * 1.25) : true;
-          return passtRad;
-        })
-        .sort(function (a, b) {
-          return a.distanceNum - b.distanceNum;
+      if (uniqueLocationIds.length > 0) {
+        wirdWeiterGeladen = true;
+        fetchEventfrogLocations(uniqueLocationIds, function (locationsById) {
+          verarbeiteEventfrogEvents(rohdaten, locationsById);
         });
-
-      if (verarbeitet.length === 0) {
-        console.info('[fetchEventfrog] Keine Events nach Filter. Versuche Fallback auf Open Data BS...');
-        wirdFallbackGeladen = true;
-        fetchOpenDataBS(lat, lng, radius, category);
-        return;
+      } else {
+        verarbeiteEventfrogEvents(rohdaten, {});
       }
-
-      appState.events       = verarbeitet;
-      appState.lastSearchAt = new Date().toISOString();
-      saveStateToStorage(appState);
-
-      // Datenquellen-Badge für Eventfrog anzeigen
-      zeigeDatenquellenBadge('eventfrog');
-      renderEvents(verarbeitet);
     },
 
     // error: Automatischer Fallback auf Open Data BS bei jedem Fehler (C8, C14)
@@ -719,7 +1009,7 @@ function fetchEventfrog(lat, lng, radius, category) {
         '[fetchEventfrog] Anfrage fehlgeschlagen (HTTP ' + (xhr.status || status) + ': ' + fehler + '). ' +
         'Wechsle automatisch zu Open Data Basel-Stadt (Fallback)...'
       );
-      wirdFallbackGeladen = true;
+      wirdWeiterGeladen = true;
       showAlert(
         '<i class="bi bi-info-circle me-2"></i>' +
         'Eventfrog-API nicht erreichbar (HTTP ' + (xhr.status || status) + '). ' +
@@ -730,7 +1020,7 @@ function fetchEventfrog(lat, lng, radius, category) {
     },
 
     complete: function () {
-      if (!wirdFallbackGeladen) {
+      if (!wirdWeiterGeladen) {
         toggleLoading(false);
       }
     }
@@ -1063,9 +1353,15 @@ function renderEvents(events) {
     const datum      = evt.date     || '–';
     const ort        = evt.location || '–';
     const kategorie  = evt.category || 'all';
-    const distanz    = typeof evt.distance === 'number' ? evt.distance + ' km' : '–';
+    const distanz    = typeof evt.distance === 'number' ? evt.distance + ' km' : (evt.distance || '–');
     const bildUrl    = evt.imageUrl || '';
+    const kurzInfo   = evt.shortDescription || '';
+    const preisInfo  = evt.price && evt.price !== 'k. A.' ? evt.price : '';
+    const linkUrl    = evt.url || evt.presaleLink || '';
     const istGemerkt = appState.bookmarks.indexOf(String(evt.id)) !== -1;
+
+    // Kurzbeschreibung für Card kompakt kürzen
+    const kurzText = kurzInfo.length > 110 ? kurzInfo.substring(0, 107).trim() + ' …' : kurzInfo;
 
     // Farb-Klassen für Kategorie
     const badgeFarbe = {
@@ -1097,20 +1393,19 @@ function renderEvents(events) {
              'data-event-index="' + index + '" role="button" tabindex="0" ' +
              'aria-label="Event: ' + esc(titel) + '">' +
 
-          // Bild (falls vorhanden) oder passendes Kategorie-Icon
-          (bildUrl
-            ? '<img src="' + esc(bildUrl) + '" class="card-img-top" ' +
-              'alt="' + esc(titel) + '" style="max-height:160px;object-fit:cover;" ' +
-              'onerror="this.onerror=null;this.parentElement.innerHTML=\'<div class=\\\'d-flex align-items-center justify-content-center bg-light border-bottom\\\' style=\\\'height:130px;\\\'><i class=\\\'bi ' + kategorieIcon + '\\\' style=\\\'font-size:3rem;\\\'></i></div>\';">'
-            : '<div class="d-flex align-items-center justify-content-center bg-light border-bottom" ' +
-              'style="height:130px;">' +
-              '<i class="bi ' + kategorieIcon + '" style="font-size:3rem;"></i>' +
-              '</div>') +
+          // Bild (referrerpolicy="no-referrer" + sauberer onerror-Fallback auf Icon)
+          '<div class="card-img-top d-flex align-items-center justify-content-center bg-light border-bottom overflow-hidden" style="height:160px;">' +
+            (bildUrl
+              ? '<img referrerpolicy="no-referrer" src="' + esc(bildUrl) + '" class="w-100 h-100" ' +
+                'alt="' + esc(titel) + '" style="object-fit:cover;" ' +
+                'onerror="this.onerror=null;this.parentElement.innerHTML=\'<i class=\\\'bi ' + kategorieIcon + '\\\' style=\\\'font-size:3rem;\\\'></i>\';">'
+              : '<i class="bi ' + kategorieIcon + '" style="font-size:3rem;"></i>') +
+          '</div>' +
 
           '<div class="card-body d-flex flex-column">' +
 
             // Badges
-            '<div class="d-flex justify-content-between align-items-start mb-2">' +
+            '<div class="d-flex justify-content-between align-items-start gap-1 mb-2">' +
               '<span class="badge ' + badgeFarbe + '">' + esc(kategorieLabel) + '</span>' +
               '<span class="badge bg-light text-dark border">' +
                 '<i class="bi bi-signpost-split me-1"></i>' + esc(distanz) +
@@ -1120,10 +1415,18 @@ function renderEvents(events) {
             // Titel
             '<h3 class="card-title h6 mb-2">' + esc(titel) + '</h3>' +
 
-            // Datum & Ort
-            '<ul class="list-unstyled small text-muted mb-3">' +
+            // Optionale Kurzbeschreibung
+            (kurzText
+              ? '<p class="card-text small text-secondary mb-2">' + esc(kurzText) + '</p>'
+              : '') +
+
+            // Datum, Ort & optional Preis
+            '<ul class="list-unstyled small text-muted mb-0 mt-auto">' +
               '<li class="mb-1"><i class="bi bi-calendar3 me-1 text-primary"></i>' + esc(datum) + '</li>' +
-              '<li><i class="bi bi-geo-alt me-1 text-primary"></i>' + esc(ort) + '</li>' +
+              '<li class="' + (preisInfo ? 'mb-1' : '') + '"><i class="bi bi-geo-alt me-1 text-primary"></i>' + esc(ort) + '</li>' +
+              (preisInfo
+                ? '<li><i class="bi bi-ticket-perforated me-1 text-primary"></i>' + esc(preisInfo) + '</li>'
+                : '') +
             '</ul>' +
 
           '</div>' +
@@ -1136,6 +1439,13 @@ function renderEvents(events) {
                     'title="' + (istGemerkt ? 'Von Merkliste entfernen' : 'Zur Merkliste hinzufügen') + '">' +
               '<i class="bi ' + (istGemerkt ? 'bi-bookmark-fill' : 'bi-bookmark') + '"></i>' +
             '</button>' +
+            // Optionaler direkter Eventfrog-Link
+            (linkUrl
+              ? '<a href="' + esc(linkUrl) + '" target="_blank" rel="noopener noreferrer" ' +
+                   'class="btn btn-outline-success btn-sm" title="Auf Eventfrog öffnen">' +
+                  '<i class="bi bi-box-arrow-up-right"></i>' +
+                '</a>'
+              : '') +
             // Details & ÖV-Anreise Button
             '<button class="btn btn-primary btn-sm show-detail-btn" ' +
                     'data-event-index="' + index + '" type="button">' +
@@ -1180,7 +1490,7 @@ function renderEvents(events) {
 
   // Klick auf die Card
   $container.off('click.card').on('click.card', '.event-card', function (e) {
-    if ($(e.target).closest('button').length) return;
+    if ($(e.target).closest('button, a').length) return;
     const idx = parseInt($(this).data('event-index'), 10);
     showEventDetails(appState.events[idx]);
   });
@@ -1214,18 +1524,88 @@ function showEventDetails(eventObj) {
   $('#detailTitle').html(
     '<i class="bi bi-calendar2-event me-2"></i>' + esc(eventObj.title || 'Event-Details')
   );
+
+  // Event-Bild in der Detailansicht (mit referrerpolicy="no-referrer" & Fallback)
+  const $detailImgWrap = $('#detailImageWrap');
+  const $detailImg     = $('#detailImage');
+  $detailImg.off('error');
+  if (eventObj.imageUrl) {
+    $detailImg
+      .attr('src', eventObj.imageUrl)
+      .attr('alt', eventObj.title || 'Event-Bild')
+      .on('error', function () {
+        $detailImgWrap.addClass('d-none');
+      });
+    $detailImgWrap.removeClass('d-none');
+  } else {
+    $detailImg.removeAttr('src').attr('alt', '');
+    $detailImgWrap.addClass('d-none');
+  }
+
   $('#detailDate').text(eventObj.date        || '–');
   $('#detailLocation').text(eventObj.location || '–');
   $('#detailDistance').text(
     typeof eventObj.distance === 'number'
       ? eventObj.distance + ' km Luftlinie'
-      : '–'
+      : (eventObj.distance || '–')
   );
+
+  // Veranstalter (nur einblenden, wenn vorhanden)
+  if (eventObj.organizer) {
+    $('#detailOrganizer').text(eventObj.organizer).removeClass('d-none');
+    $('#detailOrganizerLabel').removeClass('d-none');
+  } else {
+    $('#detailOrganizer').text('–').addClass('d-none');
+    $('#detailOrganizerLabel').addClass('d-none');
+  }
+
   $('#detailPrice').text(eventObj.price || 'k. A.');
   $('#detailAge').text(
     eventObj.minAge ? 'Ab ' + eventObj.minAge + ' Jahren' : 'Keine Altersbeschränkung'
   );
-  $('#detailDescription').text(eventObj.description || 'Keine Beschreibung vorhanden.');
+
+  // Kurzbeschreibung & Detailbeschreibung (inkl. descriptionAsHTML)
+  const $shortDesc = $('#detailShortDescription');
+  const cleanFullHtml = eventObj.descriptionHtml ? sanitizeHtml(eventObj.descriptionHtml) : '';
+
+  if (eventObj.shortDescription) {
+    $shortDesc.text(eventObj.shortDescription).removeClass('d-none');
+  } else {
+    $shortDesc.text('').addClass('d-none');
+  }
+
+  if (cleanFullHtml) {
+    $('#detailDescription').html(cleanFullHtml);
+  } else {
+    $('#detailDescription').text(
+      eventObj.description && eventObj.description !== eventObj.shortDescription
+        ? eventObj.description
+        : (eventObj.shortDescription ? '' : 'Keine Beschreibung vorhanden.')
+    );
+  }
+
+  // Direkte Eventfrog- & Vorverkaufs-Links
+  let linksHtml = '';
+  if (eventObj.url) {
+    linksHtml +=
+      '<a href="' + esc(eventObj.url) + '" target="_blank" rel="noopener noreferrer" ' +
+      'class="btn btn-success btn-sm me-2 mb-1">' +
+      '<i class="bi bi-box-arrow-up-right me-1"></i>Auf Eventfrog ansehen</a>';
+  }
+  if (eventObj.presaleLink && eventObj.presaleLink !== eventObj.url) {
+    linksHtml +=
+      '<a href="' + esc(eventObj.presaleLink) + '" target="_blank" rel="noopener noreferrer" ' +
+      'class="btn btn-outline-primary btn-sm mb-1">' +
+      '<i class="bi bi-ticket-perforated me-1"></i>Tickets / Vorverkauf</a>';
+  }
+
+  if (linksHtml) {
+    $('#detailLinks').html(linksHtml).removeClass('d-none');
+    $('#detailLinksLabel').removeClass('d-none');
+  } else {
+    $('#detailLinks').empty().addClass('d-none');
+    $('#detailLinksLabel').addClass('d-none');
+  }
 
   updateBookmarkButton(eventObj.id);
 
@@ -1236,9 +1616,9 @@ function showEventDetails(eventObj) {
     $('html, body').animate({ scrollTop: $('#detailSection').offset().top - 80 }, 400);
   });
 
-  // ÖV-Verbindungen abfragen (API 3)
+  // ÖV-Verbindungen abfragen (API 3 – mit genauer Adresse/Ortschaft)
   const vonOrt  = appState.locationLabel || appState.lastQuery || 'Basel';
-  const nachOrt = eventObj.locationName  || eventObj.location  || '';
+  const nachOrt = eventObj.transportTarget || eventObj.locationName || eventObj.location || '';
 
   if (nachOrt && nachOrt !== vonOrt) {
     fetchTransportConnections(vonOrt, nachOrt);

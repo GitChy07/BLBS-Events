@@ -247,10 +247,19 @@
                 <span id="bookmarkBtnLabel">Merken</span>
               </button>
             </div>
+            <!-- Event-Bild (wird nur eingeblendet, wenn Bild-URL vorhanden) -->
+            <div id="detailImageWrap" class="d-none bg-light border-bottom text-center overflow-hidden" style="max-height: 260px;">
+              <img
+                id="detailImage"
+                alt=""
+                referrerpolicy="no-referrer"
+                class="w-100"
+                style="max-height: 260px; object-fit: cover;" />
+            </div>
             <div class="card-body">
               <dl class="row mb-0">
 
-                <dt class="col-sm-4"><i class="bi bi-calendar3 me-1 text-primary"></i>Datum</dt>
+                <dt class="col-sm-4"><i class="bi bi-calendar3 me-1 text-primary"></i>Datum &amp; Zeit</dt>
                 <dd id="detailDate" class="col-sm-8">–</dd>
 
                 <dt class="col-sm-4"><i class="bi bi-geo-alt me-1 text-primary"></i>Ort</dt>
@@ -259,14 +268,23 @@
                 <dt class="col-sm-4"><i class="bi bi-signpost-split me-1 text-primary"></i>Distanz</dt>
                 <dd id="detailDistance" class="col-sm-8">–</dd>
 
-                <dt class="col-sm-4"><i class="bi bi-ticket-perforated me-1 text-primary"></i>Preis</dt>
+                <dt id="detailOrganizerLabel" class="col-sm-4 d-none"><i class="bi bi-building me-1 text-primary"></i>Veranstalter</dt>
+                <dd id="detailOrganizer" class="col-sm-8 d-none">–</dd>
+
+                <dt class="col-sm-4"><i class="bi bi-ticket-perforated me-1 text-primary"></i>Ticketpreis</dt>
                 <dd id="detailPrice" class="col-sm-8">–</dd>
 
                 <dt class="col-sm-4"><i class="bi bi-person-check me-1 text-primary"></i>Eintrittsalter</dt>
                 <dd id="detailAge" class="col-sm-8">–</dd>
 
                 <dt class="col-sm-4"><i class="bi bi-info-circle me-1 text-primary"></i>Beschreibung</dt>
-                <dd id="detailDescription" class="col-sm-8">–</dd>
+                <dd class="col-sm-8">
+                  <p id="detailShortDescription" class="fw-semibold mb-2 d-none"></p>
+                  <div id="detailDescription">–</div>
+                </dd>
+
+                <dt id="detailLinksLabel" class="col-sm-4 d-none mt-2"><i class="bi bi-link-45deg me-1 text-primary"></i>Links &amp; Tickets</dt>
+                <dd id="detailLinks" class="col-sm-8 d-none mt-2 mb-0"></dd>
 
               </dl>
             </div><!-- /.card-body -->

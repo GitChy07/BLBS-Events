@@ -93,7 +93,7 @@ const CONFIG = {
 
 ## Autor
 
-**[Dein Name]** – Modul 133, [Schule/Kurs], [Jahr]
+**Naim Chowdhury** – Modul 133, BBZBL, 2026
 
 ---
 
