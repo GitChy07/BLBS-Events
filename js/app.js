@@ -214,8 +214,8 @@ function initApp() {
 
   updateBookmarkBadge();
   console.log(
-    '[BLBS-Events] Initialisiert. Status API-Key:',
-    apiKey ? 'Gültiger Key vorhanden (Eventfrog API)' : 'Kein Key (Fallback auf Open Data BS)'
+    '[BLBS-Events] Initialisiert. Lokaler API-Key:',
+    apiKey ? 'Vorhanden (wird optional mitgesendet)' : 'Nicht vorhanden (Cloudflare Worker ergänzt Key serverseitig)'
   );
 }
 
@@ -319,8 +319,8 @@ function updateBookmarkBadge() {
 
 /**
  * Zeigt das geforderte Datenquellen-Badge über #eventsContainer bzw. im Header der Ergebnisliste an:
- * - Bei aktivem Key: Datenquelle: Eventfrog API (Lokal) (bg-success)
- * - Ohne Key:        Datenquelle: Open Data Basel-Stadt (Fallback) (bg-info text-dark)
+ * - Eventfrog-Load erfolgreich: Datenquelle: Eventfrog API (bg-success)
+ * - Fallback aktiv:             Datenquelle: Open Data Basel-Stadt (Fallback) (bg-info text-dark)
  *
  * @param {'eventfrog'|'opendata-bs'} quelle – Aktive Datenquelle.
  */
@@ -331,13 +331,13 @@ function zeigeDatenquellenBadge(quelle) {
   if (quelle === 'eventfrog') {
     badgeHtml =
       '<span id="datasourceBadge" class="badge bg-success ms-2 align-middle" ' +
-      'title="Daten werden live über die offizielle Eventfrog Public API bezogen">' +
-      '<i class="bi bi-cloud-check me-1"></i>Datenquelle: Eventfrog API (Lokal)' +
+      'title="Daten werden live über die offizielle Eventfrog Public API (via Cloudflare Worker) bezogen">' +
+      '<i class="bi bi-cloud-check me-1"></i>Datenquelle: Eventfrog API' +
       '</span>';
   } else {
     badgeHtml =
       '<span id="datasourceBadge" class="badge bg-info text-dark ms-2 align-middle" ' +
-      'title="Kein API-Key vorhanden oder Eventfrog nicht erreichbar – Fallback aktiv">' +
+      'title="Eventfrog-Proxy nicht erreichbar oder keine Events gefunden – Fallback aktiv">' +
       '<i class="bi bi-database me-1"></i>Datenquelle: Open Data Basel-Stadt (Fallback)' +
       '</span>';
   }
@@ -472,15 +472,15 @@ function searchLocation(query) {
 /**
  * Lädt Events für den angegebenen Standort.
  *
- * 1. Prüft apiKey via getApiKey().
- * 2. Wenn Key vorhanden: Ruft Eventfrog Public API v1 ab:
+ * 1. Ermittelt optional apiKey via getApiKey() (lokale js/config.js).
+ * 2. Ruft immer zuerst Eventfrog Public API v1 über den Cloudflare Worker Proxy ab:
  *    Endpunkt: https://api.eventfrog.net/public/v1/events
- *    Headers:  { "Authorization": "Bearer " + apiKey }
- *    Data:     { lat: lat, lng: lng, r: radius, perPage: 100 }
+ *    Proxy:    https://blbs-event-proxy.mianizzda.workers.dev/?url=
+ *    Headers:  Optional { "Authorization": "Bearer " + apiKey }, falls lokal konfiguriert;
+ *              ohne lokalen Key ergänzt der Cloudflare Worker den API-Key serverseitig als Secret.
  *    Verarbeitet: response.events
- *    Bei Fehler (401, 403, 404, CORS, Netzwerk): Automatisch Fallback auf Open Data BS.
- * 3. Wenn kein Key vorhanden (z. B. auf GitHub Pages):
- *    Lädt sofort Open Data Basel-Stadt (data.bs.ch, limit: 20).
+ * 3. Bei Fehler (Worker oder Eventfrog nicht erreichbar) oder 0 Events:
+ *    Automatischer Fallback auf Open Data Basel-Stadt (data.bs.ch).
  *
  * Beide Quellen werden in ein einheitliches Event-Format gemappt:
  * { id, title, date, location, locationName, lat, lng, category, price, minAge, description, imageUrl, distance }
@@ -492,17 +492,13 @@ function searchLocation(query) {
  */
 function fetchEvents(lat, lng, radius, category) {
   apiKey = getApiKey();
-
-  if (apiKey) {
-    fetchEventfrog(lat, lng, radius, category);
-  } else {
-    console.info('[fetchEvents] Kein Eventfrog-Key vorhanden -> automatischer Fallback auf Open Data BS.');
-    fetchOpenDataBS(lat, lng, radius, category);
-  }
+  fetchEventfrog(lat, lng, radius, category);
 }
 
 /**
- * Pfad A: Eventfrog Public API v1 Abfrage (Lokal via Cloudflare Worker Proxy)
+ * Pfad A: Eventfrog Public API v1 Abfrage (via Cloudflare Worker Proxy)
+ * Funktioniert sowohl lokal (optional mit js/config.js) als auch live auf GitHub Pages
+ * (ohne js/config.js, da der Worker den API-Key serverseitig als Secret einfügt).
  * Endpunkt gemäss Doku: https://api.eventfrog.net/public/v1/events
  * Proxy: https://blbs-event-proxy.mianizzda.workers.dev/?url=
  */
@@ -515,14 +511,13 @@ function fetchEventfrog(lat, lng, radius, category) {
 
   console.log('[fetchEvents] Rufe Eventfrog-API via Cloudflare Worker Proxy ab:', targetUrl);
 
+  let wirdFallbackGeladen = false;
+
   // 3. AJAX-Aufruf über eigenen Cloudflare Worker als CORS-Proxy
-  $.ajax({
+  const ajaxOptions = {
     url: 'https://blbs-event-proxy.mianizzda.workers.dev/?url=' + encodeURIComponent(targetUrl),
     method: 'GET',
     dataType: 'json',
-    headers: {
-      'Authorization': 'Bearer ' + apiKey
-    },
     beforeSend: function () {
       toggleLoading(true);
       $('#alertBox').addClass('d-none');
@@ -537,7 +532,7 @@ function fetchEventfrog(lat, lng, radius, category) {
 
       if (!Array.isArray(rohdaten) || rohdaten.length === 0) {
         console.info('[fetchEventfrog] Eventfrog lieferte keine Events in response.events. Wechsle zu Open Data BS Fallback...');
-        toggleLoading(false);
+        wirdFallbackGeladen = true;
         fetchOpenDataBS(lat, lng, radius, category);
         return;
       }
@@ -704,7 +699,7 @@ function fetchEventfrog(lat, lng, radius, category) {
 
       if (verarbeitet.length === 0) {
         console.info('[fetchEventfrog] Keine Events nach Filter. Versuche Fallback auf Open Data BS...');
-        toggleLoading(false);
+        wirdFallbackGeladen = true;
         fetchOpenDataBS(lat, lng, radius, category);
         return;
       }
@@ -724,7 +719,7 @@ function fetchEventfrog(lat, lng, radius, category) {
         '[fetchEventfrog] Anfrage fehlgeschlagen (HTTP ' + (xhr.status || status) + ': ' + fehler + '). ' +
         'Wechsle automatisch zu Open Data Basel-Stadt (Fallback)...'
       );
-      toggleLoading(false);
+      wirdFallbackGeladen = true;
       showAlert(
         '<i class="bi bi-info-circle me-2"></i>' +
         'Eventfrog-API nicht erreichbar (HTTP ' + (xhr.status || status) + '). ' +
@@ -735,9 +730,21 @@ function fetchEventfrog(lat, lng, radius, category) {
     },
 
     complete: function () {
-      toggleLoading(false);
+      if (!wirdFallbackGeladen) {
+        toggleLoading(false);
+      }
     }
-  });
+  };
+
+  // Optionalen Authorization-Header nur mitsenden, wenn CONFIG.EVENTFROG_API_KEY vorhanden ist;
+  // fehlt der Key (z. B. auf GitHub Pages), ergänzt der Cloudflare Worker den Key serverseitig.
+  if (apiKey) {
+    ajaxOptions.headers = {
+      'Authorization': 'Bearer ' + apiKey
+    };
+  }
+
+  $.ajax(ajaxOptions);
 }
 
 /**
