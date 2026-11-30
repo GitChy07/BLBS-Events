@@ -9,15 +9,15 @@
  *   3. js/config.js  (enthält CONFIG.EVENTFROG_API_KEY – optional, nur lokal)
  *
  * Verwendete APIs:
- *   API 1 – Ortssuche:    https://api3.geo.admin.ch/rest/services/api/SearchServer
- *   API 2a – Events:      https://api.eventfrog.net/api/v1/event  (mit Key)
- *   API 2b – Fallback:    https://data.bs.ch/api/explore/v2.1/catalog/datasets/100073/records
- *   API 3  – ÖV-Fahrplan: https://transport.opendata.ch/v1/connections
+ *   API 1  – Ortssuche:    https://api3.geo.admin.ch/rest/services/api/SearchServer
+ *   API 2a – Events:      https://api.eventfrog.net/public/v1/events (Eventfrog Public API, mit Key)
+ *   API 2b – Fallback:    https://data.bs.ch/api/explore/v2.1/catalog/datasets/100073/records (Open Data BS)
+ *   API 3  – ÖV-Fahrplan: https://transport.opendata.ch/v1/connections (OpenTransport)
  *
  * Erfüllte Kompetenzen: C1, C2, C5–C12, C14, C16–C18
  *
  * @author  [Dein Name]
- * @version 1.1.0 – robustes Key-Handling, Datenquellen-Badge, Auto-Fallback
+ * @version 1.2.0 – Eventfrog Public API v1 Integration & Auto-Fallback
  */
 
 'use strict';
@@ -33,7 +33,7 @@
 /**
  * Ermittelt den gültigen Eventfrog-API-Key.
  * Prüft defensiv: Existiert CONFIG? Ist der Key ein nicht-leerer String?
- * Ist es nicht mehr der Platzhalter-String "DEIN_API_KEY_HIER"?
+ * Ist es nicht mehr der Standard-Platzhalter "DEIN_API_KEY_HIER"?
  *
  * @returns {string} Echter API-Key oder Leerstring ("").
  */
@@ -213,7 +213,10 @@ function initApp() {
   }
 
   updateBookmarkBadge();
-  console.log('[BLBS-Events] Initialisiert. Status API-Key:', apiKey ? 'Gültiger Key vorhanden (Eventfrog)' : 'Kein Key (Fallback auf Open Data BS)');
+  console.log(
+    '[BLBS-Events] Initialisiert. Status API-Key:',
+    apiKey ? 'Gültiger Key vorhanden (Eventfrog API)' : 'Kein Key (Fallback auf Open Data BS)'
+  );
 }
 
 
@@ -315,11 +318,11 @@ function updateBookmarkBadge() {
 }
 
 /**
- * Zeigt das geforderte Datenquellen-Badge über #eventsContainer bzw. im Header an:
+ * Zeigt das geforderte Datenquellen-Badge über #eventsContainer bzw. im Header der Ergebnisliste an:
  * - Bei aktivem Key: Datenquelle: Eventfrog API (Lokal) (bg-success)
  * - Ohne Key:        Datenquelle: Open Data Basel-Stadt (Fallback) (bg-info text-dark)
  *
- * @param {'eventfrog'|'opendata-bs'} quelle – Aktive Quelle.
+ * @param {'eventfrog'|'opendata-bs'} quelle – Aktive Datenquelle.
  */
 function zeigeDatenquellenBadge(quelle) {
   $('#datasourceBadge').remove();
@@ -328,7 +331,7 @@ function zeigeDatenquellenBadge(quelle) {
   if (quelle === 'eventfrog') {
     badgeHtml =
       '<span id="datasourceBadge" class="badge bg-success ms-2 align-middle" ' +
-      'title="Daten werden live über die Eventfrog API bezogen">' +
+      'title="Daten werden live über die offizielle Eventfrog Public API bezogen">' +
       '<i class="bi bi-cloud-check me-1"></i>Datenquelle: Eventfrog API (Lokal)' +
       '</span>';
   } else {
@@ -353,7 +356,7 @@ function formatDatum(isoString) {
   if (!isoString) return '–';
   try {
     const d = new Date(isoString);
-    if (isNaN(d.getTime())) return isoString;
+    if (isNaN(d.getTime())) return String(isoString);
     return d.toLocaleString('de-CH', {
       day: '2-digit',
       month: '2-digit',
@@ -440,7 +443,7 @@ function searchLocation(query) {
 
       console.log('[searchLocation] Ort gefunden:', label, '→ lat:', lat, 'lon:', lon);
 
-      // Events laden (API 2)
+      // Events laden (API 2a oder Fallback 2b)
       fetchEvents(lat, lon, appState.radius, appState.category);
     },
 
@@ -469,12 +472,15 @@ function searchLocation(query) {
 /**
  * Lädt Events für den angegebenen Standort.
  *
- * Logik:
  * 1. Prüft apiKey via getApiKey().
- * 2. Wenn Key vorhanden: Ruft Eventfrog-API per $.ajax() mit Authorization-Header ab.
- *    Bei Fehler (401, 403, 404, CORS oder Netzwerk): Fängt Fehler ab, loggt Info in die Console
- *    und ruft automatisch als Fallback die Open-Data-BS-API auf.
- * 3. Wenn kein Key vorhanden: Ruft direkt Open Data BS (data.bs.ch) als schlüssellosen Fallback auf.
+ * 2. Wenn Key vorhanden: Ruft Eventfrog Public API v1 ab:
+ *    Endpunkt: https://api.eventfrog.net/public/v1/events
+ *    Headers:  { "Authorization": "Bearer " + apiKey }
+ *    Data:     { lat: lat, lng: lng, r: radius, perPage: 100 }
+ *    Verarbeitet: response.events
+ *    Bei Fehler (401, 403, 404, CORS, Netzwerk): Automatisch Fallback auf Open Data BS.
+ * 3. Wenn kein Key vorhanden (z. B. auf GitHub Pages):
+ *    Lädt sofort Open Data Basel-Stadt (data.bs.ch, limit: 20).
  *
  * Beide Quellen werden in ein einheitliches Event-Format gemappt:
  * { id, title, date, location, locationName, lat, lng, category, price, minAge, description, imageUrl, distance }
@@ -490,77 +496,211 @@ function fetchEvents(lat, lng, radius, category) {
   if (apiKey) {
     fetchEventfrog(lat, lng, radius, category);
   } else {
+    console.info('[fetchEvents] Kein Eventfrog-Key vorhanden -> automatischer Fallback auf Open Data BS.');
     fetchOpenDataBS(lat, lng, radius, category);
   }
 }
 
 /**
- * Pfad A: Eventfrog Public API Abfrage
+ * Pfad A: Eventfrog Public API v1 Abfrage (Lokal via Cloudflare Worker Proxy)
+ * Endpunkt gemäss Doku: https://api.eventfrog.net/public/v1/events
+ * Proxy: https://blbs-event-proxy.mianizzda.workers.dev/?url=
  */
 function fetchEventfrog(lat, lng, radius, category) {
-  console.log('[fetchEvents] Rufe Eventfrog-API ab...');
+  // 1. Heutiges Datum im Format YYYY-MM-DD ermitteln (nur aktuelle & kommende Events anfragen)
+  const today = new Date().toISOString().split('T')[0];
 
+  // 2. Eigentliche Eventfrog-Ziel-URL inklusive from= Parameter konstruieren
+  const targetUrl = 'https://api.eventfrog.net/public/v1/events?lat=' + lat + '&lng=' + lng + '&r=' + radius + '&perPage=100&from=' + today;
+
+  console.log('[fetchEvents] Rufe Eventfrog-API via Cloudflare Worker Proxy ab:', targetUrl);
+
+  // 3. AJAX-Aufruf über eigenen Cloudflare Worker als CORS-Proxy
   $.ajax({
-    url: 'https://api.eventfrog.net/api/v1/event',
+    url: 'https://blbs-event-proxy.mianizzda.workers.dev/?url=' + encodeURIComponent(targetUrl),
     method: 'GET',
     dataType: 'json',
     headers: {
       'Authorization': 'Bearer ' + apiKey
     },
-    data: {
-      r:   radius,
-      lat: lat,
-      lng: lng
-    },
-
     beforeSend: function () {
       toggleLoading(true);
       $('#alertBox').addClass('d-none');
     },
 
-    success: function (antwort) {
-      const rohdaten = antwort.events || antwort.data || (Array.isArray(antwort) ? antwort : []);
+    success: function (response) {
+      // Verarbeite das zurückgegebene Array aus response.events
+      const rohdaten = response && response.events ? response.events : [];
+
+      // Zur Kontrolle in der Console ausgeben, wie viele rohe Events Eventfrog vor dem Filtern zurückgibt
+      console.log('[fetchEventfrog] Empfangene rohe Events von Eventfrog (response.events.length):', rohdaten.length);
 
       if (!Array.isArray(rohdaten) || rohdaten.length === 0) {
-        console.info('[fetchEventfrog] Eventfrog lieferte keine Daten. Starte Fallback auf Open Data BS...');
+        console.info('[fetchEventfrog] Eventfrog lieferte keine Events in response.events. Wechsle zu Open Data BS Fallback...');
         toggleLoading(false);
         fetchOpenDataBS(lat, lng, radius, category);
         return;
       }
 
-      // Eventfrog-Daten normalisieren
+      // Eventfrog-Daten normalisieren in einheitliches Event-Format
       const gemappt = rohdaten.map(function (evt, i) {
-        const eventLat = parseFloat(evt.lat || evt.latitude  || 0);
-        const eventLng = parseFloat(evt.lng || evt.longitude || 0);
+        // Hilfsfunktion: Mehrsprachige Eventfrog-Objekte ({ de: "...", en: "..." }) oder Strings auslesen
+        function getI18n(val) {
+          if (!val) return '';
+          if (typeof val === 'string') return val.trim();
+          if (typeof val === 'object') {
+            return (val.de || val.en || val.fr || val.it || Object.values(val)[0] || '').trim();
+          }
+          return String(val).trim();
+        }
+
+        // Titel (unterstützt ev.title?.de || ev.title?.en || ev.title)
+        const eventTitle = getI18n(evt.title) || getI18n(evt.name) || getI18n(evt.bezeichnung) || 'Unbekannter Event';
+
+        // Koordinaten (top-level oder in location-Objekt)
+        let rawLat = parseFloat(
+          evt.lat ||
+          (evt.location && evt.location.lat) ||
+          evt.latitude ||
+          0
+        );
+        let rawLng = parseFloat(
+          evt.lng ||
+          (evt.location && evt.location.lng) ||
+          evt.longitude ||
+          0
+        );
+
+        // Prüfen, ob echte eigene Geokoordinaten vorliegen
+        const hasOwnCoords = !isNaN(rawLat) && !isNaN(rawLng) && (rawLat !== 0 || rawLng !== 0);
+
+        let eventLat = rawLat;
+        let eventLng = rawLng;
+        let distanzWert = null;
+        let distanzNum = 0;
+
+        if (hasOwnCoords) {
+          distanzNum = calculateDistance(lat, lng, eventLat, eventLng);
+          distanzWert = distanzNum; // Number in km
+        } else {
+          // Eventfrog filtert bereits serverseitig nach lat/lng/r!
+          // Such-Koordinaten als Fallback setzen und Distanz als "Im Umkreis" markieren
+          eventLat = lat;
+          eventLng = lng;
+          distanzNum = 0;
+          distanzWert = 'Im Umkreis (< ' + radius + ' km)';
+        }
+
+        // Ortsbezeichnung (unterstützt locationAlias, location.name, location.city, location.address)
+        const locAlias = getI18n(evt.locationAlias);
+        let ort = '–';
+        let ortName = '';
+
+        if (typeof evt.location === 'string') {
+          ort = evt.location.trim();
+          ortName = ort;
+        } else if (evt.location && typeof evt.location === 'object') {
+          const locObjName = getI18n(evt.location.name);
+          const locCity    = getI18n(evt.location.city);
+          const locStreet  = getI18n(evt.location.address || evt.location.street);
+
+          ortName = locAlias || locObjName || locCity || '';
+          ort = [locObjName || locAlias, locStreet, locCity].filter(Boolean).join(', ') || '–';
+        } else if (locAlias) {
+          ort = locAlias;
+          ortName = locAlias;
+        } else if (evt.locationName) {
+          ort = getI18n(evt.locationName);
+          ortName = ort;
+        } else if (evt.ort) {
+          ort = getI18n(evt.ort);
+          ortName = ort;
+        }
+
+        // Datum
+        const rawDate = evt.startDate || evt.begin || evt.datum || evt.date_start || '';
+
+        // Kategorie
+        const rawKat = (evt.category && typeof evt.category === 'object' ? getI18n(evt.category.name || evt.category.title || evt.category) : evt.category) ||
+                       (evt.rubric && typeof evt.rubric === 'object' ? getI18n(evt.rubric.name || evt.rubric.title || evt.rubric) : evt.rubric) ||
+                       evt.kategorie || '';
+
+        // Preis
+        let preis = 'k. A.';
+        if (evt.price !== undefined && evt.price !== null) {
+          preis = typeof evt.price === 'number' ? 'CHF ' + evt.price : String(evt.price);
+        } else if (evt.preis) {
+          preis = String(evt.preis);
+        } else if (evt.ticketPrice) {
+          preis = String(evt.ticketPrice);
+        }
+
+        // Beschreibung (unterstützt description?.de / shortDescription?.de)
+        const beschreibung = getI18n(evt.description) ||
+                             getI18n(evt.shortDescription) ||
+                             getI18n(evt.beschreibung) ||
+                             '';
+
+        // Bild
+        let bild = '';
+        if (evt.imageUrl) {
+          bild = evt.imageUrl;
+        } else if (evt.image) {
+          bild = typeof evt.image === 'string' ? evt.image : (evt.image.url || '');
+        } else if (Array.isArray(evt.images) && evt.images.length > 0) {
+          bild = typeof evt.images[0] === 'string' ? evt.images[0] : (evt.images[0].url || '');
+        } else if (evt.bild) {
+          bild = evt.bild;
+        }
+
+        // Abgesagte Events erkennen
+        const isCancelled = evt.cancelled === true || evt.status === 'cancelled' || evt.isCancelled === true;
 
         return {
           id:           evt.id          || evt.eventId        || ('ef-' + i),
-          title:        evt.title       || evt.name           || evt.bezeichnung || 'Unbekannter Event',
-          date:         formatDatum(evt.startDate || evt.datum || evt.date_start || ''),
-          location:     evt.location    || evt.locationName   || evt.ort || '–',
-          locationName: evt.locationName || evt.location      || evt.ort || '',
-          lat:          isNaN(eventLat) ? 0 : eventLat,
-          lng:          isNaN(eventLng) ? 0 : eventLng,
-          category:     mappeKategorie(evt.category || evt.kategorie || ''),
-          price:        evt.price       || evt.preis          || 'k. A.',
+          title:        eventTitle,
+          date:         formatDatum(rawDate),
+          location:     ort,
+          locationName: ortName || ort,
+          lat:          eventLat,
+          lng:          eventLng,
+          category:     mappeKategorie(rawKat + ' ' + eventTitle),
+          price:        preis,
           minAge:       evt.minAge      || evt.mindestalter   || null,
-          description:  evt.description || evt.beschreibung   || '',
-          imageUrl:     evt.imageUrl    || evt.image          || evt.bild || ''
+          description:  beschreibung,
+          imageUrl:     bild,
+          distance:     distanzWert,
+          distanceNum:  distanzNum,
+          hasOwnCoords: hasOwnCoords,
+          cancelled:    isCancelled
         };
       });
 
-      // Distanz berechnen & filtern
+      // Filtern gemäss Anforderungen:
+      // 1. Nur abgesagte Events (ev.cancelled === true) herausfiltern
+      // 2. Kategorie-Filter anwenden (falls gewählt)
+      // 3. Eventfrog filtert bereits serverseitig! Wenn keine eigenen Koordinaten da sind, nicht verwerfen.
       const verarbeitet = gemappt
-        .map(function (evt) {
-          evt.distance = calculateDistance(lat, lng, evt.lat, evt.lng);
-          return evt;
-        })
         .filter(function (evt) {
+          // Abgesagte Events ignorieren
+          if (evt.cancelled) {
+            return false;
+          }
+
+          // Kategorie-Filter
           const passtKat = category === 'all' || evt.category === category;
-          const passtRad = evt.distance <= radius;
-          return passtKat && passtRad;
+          if (!passtKat) {
+            return false;
+          }
+
+          // Distanz-Filter: Wenn eigene Koordinaten vorhanden sind, prüfen (mit Puffer für Stadtgrenzen)
+          // Wenn keine eigenen Koordinaten vorhanden sind, vertrauen wir der serverseitigen Umkreissuche
+          const passtRad = evt.hasOwnCoords ? (evt.distanceNum <= radius * 1.25) : true;
+          return passtRad;
         })
-        .sort(function (a, b) { return a.distance - b.distance; });
+        .sort(function (a, b) {
+          return a.distanceNum - b.distanceNum;
+        });
 
       if (verarbeitet.length === 0) {
         console.info('[fetchEventfrog] Keine Events nach Filter. Versuche Fallback auf Open Data BS...');
@@ -585,7 +725,6 @@ function fetchEventfrog(lat, lng, radius, category) {
         'Wechsle automatisch zu Open Data Basel-Stadt (Fallback)...'
       );
       toggleLoading(false);
-      // Kurze Information für den Benutzer
       showAlert(
         '<i class="bi bi-info-circle me-2"></i>' +
         'Eventfrog-API nicht erreichbar (HTTP ' + (xhr.status || status) + '). ' +
@@ -602,106 +741,239 @@ function fetchEventfrog(lat, lng, radius, category) {
 }
 
 /**
- * Pfad B: Open Data Basel-Stadt (schlüsselloser Fallback)
- * API: https://data.bs.ch/api/explore/v2.1/catalog/datasets/100073/records
+ * Pfad B: Open Data Basel-Stadt (automatischer schlüsselloser Fallback für GitHub Pages)
+ * Endpunkt: Dataset 100074 ("Veranstaltungen mit potenziellem Einfluss auf Veloverkehr")
+ * liefert echte Events (Art Basel, Basler Herbstmesse, Messen, Festivals etc.) mit geo_point_2d.
  */
-function fetchOpenDataBS(lat, lng, radius, category) {
-  console.log('[fetchEvents] Rufe Open Data Basel-Stadt (data.bs.ch) ab...');
+function fetchOpenDataBS(searchLat, searchLng, radius, category) {
+  console.log('[fetchEvents] Rufe Open Data Basel-Stadt ab (https://data.bs.ch/api/explore/v2.1/catalog/datasets/100074/records)...');
 
-  $.ajax({
-    url: 'https://data.bs.ch/api/explore/v2.1/catalog/datasets/100073/records',
-    method: 'GET',
-    dataType: 'json',
-    data: {
-      limit: 20
-    },
+  // Primärer Endpunkt: Dataset 100074 (echte Veranstaltungen & Messen von BS mit geo_point_2d)
+  const primaryUrl = 'https://data.bs.ch/api/explore/v2.1/catalog/datasets/100074/records';
+  // Sekundärer Fallback (falls 100074 temporär nicht erreichbar sein sollte)
+  const secondaryUrl = 'https://data.bs.ch/api/explore/v2.1/catalog/datasets/100073/records';
 
-    beforeSend: function () {
-      toggleLoading(true);
-    },
+  function ladeDataset(apiUrl, istZweiterVersuch) {
+    $.ajax({
+      url: apiUrl,
+      method: 'GET',
+      dataType: 'json',
+      data: {
+        limit: 100
+      },
 
-    success: function (antwort) {
-      const rohdaten = antwort.results || [];
+      beforeSend: function () {
+        toggleLoading(true);
+      },
 
-      if (rohdaten.length === 0) {
-        showAlert(
-          '<i class="bi bi-search me-2"></i>' +
-          'Keine Events in der Open Data BS-Datenbank gefunden.',
-          'warning'
-        );
-        return;
+      success: function (antwort) {
+        const rohdaten = antwort.results || [];
+
+        // Struktur eines echten Datensatzes zur Kontrolle in der Browser-Console ausgeben
+        if (rohdaten.length > 0) {
+          console.log('[fetchOpenDataBS] Echter Datensatz von ' + apiUrl + ' zur Strukturkontrolle:', rohdaten[0]);
+        }
+
+        // Falls das primäre Dataset leer ist, sekundäres versuchen
+        if (rohdaten.length === 0 && !istZweiterVersuch) {
+          console.warn('[fetchOpenDataBS] Keine Datensätze in 100074, versuche 100073...');
+          ladeDataset(secondaryUrl, true);
+          return;
+        }
+
+        if (rohdaten.length === 0) {
+          showAlert(
+            '<i class="bi bi-search me-2"></i>' +
+            'Keine Events in der Open Data BS-Datenbank gefunden.',
+            'warning'
+          );
+          return;
+        }
+
+        // Mappen in dasselbe einheitliche Event-Format mit echten individuellen Werten
+        const gemappt = [];
+
+        rohdaten.forEach(function (eintrag, i) {
+          // 1. Geokoordinaten sauber aus geo_point_2d (OpenDataSoft v2.1) auslesen
+          let eventLat = null;
+          let eventLng = null;
+
+          if (eintrag.geo_point_2d && typeof eintrag.geo_point_2d === 'object') {
+            eventLat = parseFloat(eintrag.geo_point_2d.lat);
+            eventLng = parseFloat(eintrag.geo_point_2d.lon);
+          } else if (eintrag.geocoordinates && typeof eintrag.geocoordinates === 'object') {
+            eventLat = parseFloat(eintrag.geocoordinates.lat);
+            eventLng = parseFloat(eintrag.geocoordinates.lon);
+          } else if (eintrag.latitude && eintrag.longitude) {
+            eventLat = parseFloat(eintrag.latitude);
+            eventLng = parseFloat(eintrag.longitude);
+          }
+
+          // Niemals eine feste Fallback-Koordinate für alle Events klonen!
+          // Einträge ohne individuelle Geodaten überspringen.
+          if (!eventLat || !eventLng || isNaN(eventLat) || isNaN(eventLng) || (eventLat === 0 && eventLng === 0)) {
+            return;
+          }
+
+          // 2. Titel (data.bs.ch nutzt "name", "titel" oder "bezeichnung")
+          const titel = (
+            eintrag.name ||
+            eintrag.titel ||
+            eintrag.title ||
+            eintrag.bezeichnung ||
+            eintrag.veranstaltung_name ||
+            ''
+          ).trim();
+
+          if (!titel || titel.toLowerCase() === 'unbekannter event') {
+            return;
+          }
+
+          // 3. Datum (tag_datum, datum_von, datum_bis, datum)
+          let datumText = '–';
+          if (eintrag.datum_von && eintrag.datum_bis && eintrag.datum_von !== eintrag.datum_bis) {
+            datumText = formatDatum(eintrag.datum_von) + ' bis ' + formatDatum(eintrag.datum_bis);
+          } else {
+            const rawDate = eintrag.datum_von ||
+                            eintrag.tag_datum ||
+                            eintrag.datum ||
+                            eintrag.beginn ||
+                            eintrag.datum_start ||
+                            eintrag.start_datum ||
+                            '';
+            datumText = formatDatum(rawDate);
+          }
+
+          // 4. Ort / Adresse zusammenstellen
+          let strasse = (eintrag.strasse_name_kanton || eintrag.strasse || '').trim();
+          if (eintrag.eingang_hausnummer) {
+            strasse += ' ' + String(eintrag.eingang_hausnummer).trim();
+          }
+
+          let ortText = eintrag.ort || eintrag.veranstaltungsort || '';
+          if (!ortText && strasse) {
+            ortText = strasse + (eintrag.wohnviertel_name ? ' (' + eintrag.wohnviertel_name + ')' : ', Basel');
+          } else if (!ortText) {
+            ortText = eintrag.gemeinde_name ? eintrag.gemeinde_name : 'Basel-Stadt';
+          }
+
+          const ortName = eintrag.ort || strasse || eintrag.gemeinde_name || 'Basel';
+
+          // 5. Kategorie ermitteln
+          const rawKat = (
+            eintrag.kategorie_name ||
+            eintrag.kategorie_beschreibung ||
+            eintrag.kategorie ||
+            eintrag.category ||
+            eintrag.veranstaltungsart ||
+            eintrag.bemerkung ||
+            ''
+          );
+          const kategorieMapped = mappeKategorie(rawKat + ' ' + titel);
+
+          // 6. Beschreibung
+          const beschreibung = (
+            eintrag.beschreibung ||
+            eintrag.description ||
+            eintrag.kategorie_beschreibung ||
+            eintrag.veranstaltung_bemerkung ||
+            eintrag.info_text_html ||
+            eintrag.bemerkung ||
+            'Öffentliche Veranstaltung im Kanton Basel-Stadt.'
+          ).trim();
+
+          // 7. Bild
+          const bildUrl = eintrag.bild_url || eintrag.image_url || eintrag.bild || eintrag.image || '';
+
+          // 8. Eindeutige ID
+          const id = eintrag.termin_key ||
+                     eintrag.veranstaltung_key ||
+                     eintrag.code ||
+                     eintrag.id ||
+                     ('bs-' + i);
+
+          // 9. Individuelle Distanz für jedes einzelne Event berechnen
+          const distanz = calculateDistance(searchLat, searchLng, eventLat, eventLng);
+
+          gemappt.push({
+            id:           id,
+            title:        titel,
+            date:         datumText,
+            location:     ortText,
+            locationName: ortName,
+            lat:          eventLat,
+            lng:          eventLng,
+            category:     kategorieMapped,
+            price:        eintrag.eintrittspreise || eintrag.eintrittspreis || 'k. A.',
+            minAge:       eintrag.mindestalter || null,
+            description:  beschreibung,
+            imageUrl:     bildUrl,
+            distance:     distanz
+          });
+        });
+
+        // 10. Duplikate entfernen (anhand von Titel + Ort deduplizieren)
+        const gesehen = new Set();
+        const dedupliziert = [];
+
+        gemappt.forEach(function (evt) {
+          const schluessel = (evt.title + '|' + evt.location).toLowerCase().trim();
+          if (!gesehen.has(schluessel)) {
+            gesehen.add(schluessel);
+            dedupliziert.push(evt);
+          }
+        });
+
+        // 11. Nach Radius und Kategorie filtern, nach Distanz aufsteigend sortieren
+        const verarbeitet = dedupliziert
+          .filter(function (evt) {
+            const passtKat = category === 'all' || evt.category === category;
+            const passtRad = evt.distance <= radius;
+            return passtKat && passtRad;
+          })
+          .sort(function (a, b) { return a.distance - b.distance; });
+
+        appState.events       = verarbeitet;
+        appState.lastSearchAt = new Date().toISOString();
+        saveStateToStorage(appState);
+
+        if (verarbeitet.length === 0) {
+          showAlert(
+            '<i class="bi bi-search me-2"></i>' +
+            'Keine Events im Umkreis von ' + radius + ' km in BS gefunden. Bitte Radius vergrössern (z. B. auf 20 km oder 30 km).',
+            'warning'
+          );
+          return;
+        }
+
+        // Datenquellen-Badge für Open Data BS anzeigen
+        zeigeDatenquellenBadge('opendata-bs');
+        renderEvents(verarbeitet);
+      },
+
+      error: function (xhr, status, fehler) {
+        console.error('[fetchOpenDataBS] Fehler bei Abruf von ' + apiUrl + ':', status, fehler);
+        if (!istZweiterVersuch) {
+          console.warn('[fetchOpenDataBS] Primäres Dataset fehlgeschlagen, versuche sekundäres Dataset...');
+          ladeDataset(secondaryUrl, true);
+        } else {
+          showAlert(
+            '<i class="bi bi-exclamation-triangle me-2"></i>' +
+            'Events konnten nicht geladen werden (HTTP ' + (xhr.status || status) + '). ' +
+            'Bitte Internetverbindung prüfen.',
+            'danger'
+          );
+        }
+      },
+
+      complete: function () {
+        toggleLoading(false);
       }
+    });
+  }
 
-      // Mappen in dasselbe einheitliche Event-Format
-      const gemappt = rohdaten.map(function (eintrag, i) {
-        const geoLat = eintrag.geocoordinates
-          ? parseFloat(eintrag.geocoordinates.lat)
-          : parseFloat(eintrag.latitude || 47.5596);
-        const geoLng = eintrag.geocoordinates
-          ? parseFloat(eintrag.geocoordinates.lon)
-          : parseFloat(eintrag.longitude || 7.5886);
-
-        return {
-          id:           eintrag.id_veranstaltung || eintrag.id || ('bs-' + i),
-          title:        eintrag.titel            || eintrag.veranstaltung_name || 'Unbekannter Event',
-          date:         formatDatum(eintrag.datum_start || eintrag.start_datum || ''),
-          location:     eintrag.ort              || eintrag.veranstaltungsort  || 'Basel-Stadt',
-          locationName: eintrag.ort              || 'Basel',
-          lat:          isNaN(geoLat) ? 47.5596 : geoLat,
-          lng:          isNaN(geoLng) ? 7.5886  : geoLng,
-          category:     mappeKategorie(eintrag.kategorie || eintrag.veranstaltungsart || ''),
-          price:        eintrag.eintrittspreise  || eintrag.eintrittspreis || 'k. A.',
-          minAge:       eintrag.mindestalter     || null,
-          description:  eintrag.beschreibung     || eintrag.kurzbeschreibung || '',
-          imageUrl:     ''
-        };
-      });
-
-      // Distanz berechnen & nach Radius/Kategorie filtern
-      const verarbeitet = gemappt
-        .map(function (evt) {
-          evt.distance = calculateDistance(lat, lng, evt.lat, evt.lng);
-          return evt;
-        })
-        .filter(function (evt) {
-          const passtKat = category === 'all' || evt.category === category;
-          const passtRad = evt.distance <= radius;
-          return passtKat && passtRad;
-        })
-        .sort(function (a, b) { return a.distance - b.distance; });
-
-      appState.events       = verarbeitet;
-      appState.lastSearchAt = new Date().toISOString();
-      saveStateToStorage(appState);
-
-      if (verarbeitet.length === 0) {
-        showAlert(
-          '<i class="bi bi-search me-2"></i>' +
-          'Keine Events im Umkreis von ' + radius + ' km in BS gefunden. Bitte Radius vergrössern.',
-          'warning'
-        );
-        return;
-      }
-
-      // Datenquellen-Badge für Open Data BS anzeigen
-      zeigeDatenquellenBadge('opendata-bs');
-      renderEvents(verarbeitet);
-    },
-
-    error: function (xhr, status, fehler) {
-      console.error('[fetchOpenDataBS] Fehler:', status, fehler);
-      showAlert(
-        '<i class="bi bi-exclamation-triangle me-2"></i>' +
-        'Events konnten nicht geladen werden (HTTP ' + (xhr.status || status) + '). ' +
-        'Bitte Internetverbindung prüfen.',
-        'danger'
-      );
-    },
-
-    complete: function () {
-      toggleLoading(false);
-    }
-  });
+  // Start des Ladevorgangs
+  ladeDataset(primaryUrl, false);
 }
 
 /**
@@ -713,9 +985,9 @@ function fetchOpenDataBS(lat, lng, radius, category) {
  */
 function mappeKategorie(kategorie) {
   const k = String(kategorie || '').toLowerCase();
-  if (/markt|dorf|fest|messe|weihnacht/i.test(k))                  return 'markets';
-  if (/konzert|musik|party|club|dj|unterhaltung/i.test(k))         return 'concerts';
-  if (/kultur|theater|museum|familie|kinder|ausstellung/i.test(k)) return 'culture';
+  if (/markt|dorf|fest|messe|weihnacht|herbstmesse|fasnacht|chilbi|flohmarkt/i.test(k)) return 'markets';
+  if (/konzert|musik|party|club|dj|unterhaltung|session|festival|openair|gig|show/i.test(k)) return 'concerts';
+  if (/kultur|theater|museum|familie|kinder|ausstellung|art basel|buchbasel|oper|kino|literatur|vortrag|sport|fussball|spiel|turnier/i.test(k)) return 'culture';
   return 'all';
 }
 
@@ -725,7 +997,7 @@ function mappeKategorie(kategorie) {
 // ===========================================================================
 
 /**
- * Berechnet die Luftlinien-Distanz zwischen zwei WGS84-Punkten in km.
+ * Berechnet die Luftlinien-Distanz zwischen zwei WGS84-Punkten in km (Haversine).
  *
  * @param {number} lat1 – Breitengrad 1.
  * @param {number} lon1 – Längengrad 1.
@@ -803,6 +1075,14 @@ function renderEvents(events) {
       all:      'Allgemein'
     }[kategorie] || kategorie;
 
+    // Passendes Kategorie-Icon als Platzhalter (ohne kaputtes <img>)
+    const kategorieIcon = {
+      markets:  'bi-shop text-success',
+      concerts: 'bi-music-note-beamed text-danger',
+      culture:  'bi-palette text-info',
+      all:      'bi-calendar-event text-primary'
+    }[kategorie] || 'bi-calendar-event text-primary';
+
     // Responsive Card erzeugen (col-md-6 col-lg-4)
     const $card = $(
       '<div class="col-12 col-md-6 col-lg-4">' +
@@ -810,13 +1090,14 @@ function renderEvents(events) {
              'data-event-index="' + index + '" role="button" tabindex="0" ' +
              'aria-label="Event: ' + esc(titel) + '">' +
 
-          // Bild oder Platzhalter
+          // Bild (falls vorhanden) oder passendes Kategorie-Icon
           (bildUrl
             ? '<img src="' + esc(bildUrl) + '" class="card-img-top" ' +
-              'alt="' + esc(titel) + '" style="max-height:160px;object-fit:cover;">'
-            : '<div class="d-flex align-items-center justify-content-center bg-primary bg-opacity-10" ' +
-              'style="height:120px;">' +
-              '<i class="bi bi-calendar-event text-primary" style="font-size:3rem;"></i>' +
+              'alt="' + esc(titel) + '" style="max-height:160px;object-fit:cover;" ' +
+              'onerror="this.onerror=null;this.parentElement.innerHTML=\'<div class=\\\'d-flex align-items-center justify-content-center bg-light border-bottom\\\' style=\\\'height:130px;\\\'><i class=\\\'bi ' + kategorieIcon + '\\\' style=\\\'font-size:3rem;\\\'></i></div>\';">'
+            : '<div class="d-flex align-items-center justify-content-center bg-light border-bottom" ' +
+              'style="height:130px;">' +
+              '<i class="bi ' + kategorieIcon + '" style="font-size:3rem;"></i>' +
               '</div>') +
 
           '<div class="card-body d-flex flex-column">' +
