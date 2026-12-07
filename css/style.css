@@ -56,3 +56,146 @@
 #transportList td {
   font-size: 0.875rem;
 }
+
+/* ---------------------------------------------------------------
+   Kompakter Extra-Small Button für Filter-Reset
+   --------------------------------------------------------------- */
+.btn-xs {
+  padding: 0.15rem 0.45rem;
+  font-size: 0.75rem;
+  line-height: 1.3;
+  border-radius: 0.25rem;
+}
+
+/* ---------------------------------------------------------------
+   Ortssuche: Schwebendes Live-Autocomplete-Dropdown
+   --------------------------------------------------------------- */
+.location-autocomplete-wrap {
+  position: relative;
+}
+
+.location-autocomplete-dropdown {
+  position: absolute;
+  top: calc(100% + 2px);
+  left: 0;
+  right: 0;
+  z-index: 1055;
+  max-height: 310px;
+  overflow-y: auto;
+  border-radius: 0.375rem;
+  background-color: #ffffff;
+}
+
+.location-autocomplete-dropdown .autocomplete-item {
+  cursor: pointer;
+  border-left: 3px solid transparent;
+  transition: background-color 0.12s ease, border-color 0.12s ease;
+}
+
+.location-autocomplete-dropdown .autocomplete-item:hover,
+.location-autocomplete-dropdown .autocomplete-item.active {
+  background-color: #e9f2ff;
+  color: #0d6efd;
+  border-left-color: #0d6efd;
+}
+
+.location-autocomplete-dropdown .autocomplete-item.active .text-muted {
+  color: #0a58ca !important;
+}
+
+/* ---------------------------------------------------------------
+   Radius-Steuerung (Zahlenfeld + Stepper-Buttons)
+   --------------------------------------------------------------- */
+
+.radius-stepper-group {
+  max-width: 10rem;
+}
+
+.radius-step-buttons {
+  display: grid;
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+  width: 2.5rem;
+}
+
+.radius-step-btn {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  font-size: 0.75rem;
+  line-height: 1;
+}
+
+.radius-step-btn:first-child {
+  border-radius: 0 var(--bs-border-radius) 0 0;
+}
+
+.radius-step-btn:last-child {
+  border-top: 0;
+  border-radius: 0 0 var(--bs-border-radius) 0;
+}
+
+/* Chrome/Safari: Stepper-Pfeile des number-Inputs verstecken
+   (wir nutzen eigene Buttons) */
+#radiusInput::-webkit-inner-spin-button,
+#radiusInput::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+#radiusInput[type=number] {
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
+/* ---------------------------------------------------------------
+   Sortier-Leiste oberhalb der Event-Karten
+   --------------------------------------------------------------- */
+.sort-bar {
+  min-width: 240px;
+}
+
+.sort-bar .form-select {
+  min-width: 220px;
+}
+
+/* ---------------------------------------------------------------
+   Dynamische Tag-Filter-Pills (umbruchfähig & auf Mobile scrollbar)
+   --------------------------------------------------------------- */
+.tag-filter-scroll {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+@media (max-width: 576px) {
+  .tag-filter-scroll {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding-bottom: 0.25rem;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .tag-chip-btn {
+    flex: 0 0 auto;
+  }
+}
+
+.tag-chip-btn {
+  border-radius: 999px;
+  padding: 0.25rem 0.65rem;
+  font-size: 0.8rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  transition: all 0.15s ease;
+}
+
+.tag-chip-btn .tag-count-badge {
+  font-size: 0.7rem;
+  border-radius: 999px;
+}
+
+#eventMap {
+  height: clamp(22rem, 65vh, 46rem);
+  background-color: #455367;
+  isolation: isolate;
+}
