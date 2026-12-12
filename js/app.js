@@ -135,6 +135,13 @@ function initApp() {
     sortBy:   appState.sortBy
   });
   BLBS_UI.updateBookmarkBadge(appState.bookmarks.length);
+  $(document).on('blbs:openMapEvent', function (_, event) {
+    const hasSearchLocation = Number.isFinite(appState.searchLat) && Number.isFinite(appState.searchLng);
+    const distanceKm = hasSearchLocation
+      ? calculateDistance(appState.searchLat, appState.searchLng, event.lat, event.lng) : null;
+    bootstrap.Tab.getOrCreateInstance(document.getElementById('eventsTab')).show();
+    showSelectedEvent({ ...event, distanceKm, distance: distanceKm });
+  });
 
   console.log(
     '[BLBS-Events] Initialisiert. Lokaler API-Key:',
@@ -260,8 +267,10 @@ function handleSortChange(sortKey) {
 
 function handleSelectEvent(displayedIndex) {
   const evt = appState.displayedEvents[displayedIndex];
-  if (!evt) return;
+  if (evt) showSelectedEvent(evt);
+}
 
+function showSelectedEvent(evt) {
   appState.currentEvent = evt;
   const isBookmarked    = appState.bookmarks.indexOf(String(evt.id)) !== -1;
 
@@ -803,6 +812,31 @@ function fetchEvents(lat, lng, radius, category) {
   fetchEventfrog(lat, lng, radius, category);
 }
 
+function loadRegionalEvents() {
+  const region = [47.47, 7.64, 32, 'all'];
+  return Promise.all([
+    new Promise(resolve => fetchEventfrog(...region, resolve)),
+    new Promise(resolve => fetchOpenDataBS(...region, resolve))
+  ]);
+}
+
+async function loadRemainingEventPages(first, itemsKey, totalKey, requestPage) {
+  const items = Array.isArray(first?.[itemsKey]) ? [...first[itemsKey]] : [];
+  const total = Number(first?.[totalKey]);
+  for (let page = 2; items.length < total; page++) {
+    try {
+      const response = await requestPage(page);
+      if (!Array.isArray(response?.[itemsKey]) || !response[itemsKey].length) {
+        return { items, incomplete: true };
+      }
+      items.push(...response[itemsKey]);
+    } catch (error) {
+      return { items, incomplete: true };
+    }
+  }
+  return { items, incomplete: !Array.isArray(first?.[itemsKey]) };
+}
+
 /**
  * Lädt Location-Details (/public/v1/locations) als Batch-Request (max. 100 IDs pro Aufruf)
  * über den Cloudflare Worker Proxy und liefert eine Lookup-Map (locationsById).
@@ -835,6 +869,7 @@ function fetchEventfrogLocations(locationIds, callback) {
       url: WORKER_PROXY_URL + encodeURIComponent(locationsUrl),
       method: 'GET',
       dataType: 'json',
+      timeout: 15000,
       success: function (locResponse) {
         const locs = Array.isArray(locResponse)
           ? locResponse
@@ -897,13 +932,15 @@ function fetchEventfrogLocations(locationIds, callback) {
   });
 }
 
-function fetchEventfrog(lat, lng, radius, category) {
+function fetchEventfrog(lat, lng, radius, category, regionalDone) {
   const today     = new Date().toISOString().split('T')[0];
-  const targetUrl = 'https://api.eventfrog.net/public/v1/events?lat=' + lat + '&lng=' + lng + '&r=' + radius + '&perPage=100&from=' + today;
+  const pageSize = regionalDone ? 1000 : 100;
+  const targetUrl = 'https://api.eventfrog.net/public/v1/events?lat=' + lat + '&lng=' + lng + '&r=' + radius + '&perPage=' + pageSize + '&from=' + today;
 
   console.log('[fetchEvents] Rufe Eventfrog-API via Cloudflare Worker Proxy ab:', targetUrl);
 
   let wirdWeiterGeladen = false;
+  let regionalIncomplete = false;
 
   function verarbeiteEventfrogEvents(rohdaten, locationsById) {
     const gemappt = rohdaten.map(function (evt, i) {
@@ -1085,6 +1122,7 @@ function fetchEventfrog(lat, lng, radius, category) {
 
     const verarbeitet = gemappt.filter(function (evt) {
       if (evt.cancelled) return false;
+      if (regionalDone) return evt.hasOwnCoords;
 
       const passtKat = category === 'all' || evt.category === category;
       if (!passtKat) return false;
@@ -1097,6 +1135,10 @@ function fetchEventfrog(lat, lng, radius, category) {
       return true;
     });
 
+    if (regionalDone) {
+      regionalDone({ events: verarbeitet, source: 'Eventfrog', failed: regionalIncomplete });
+      return;
+    }
     if (verarbeitet.length === 0) {
       console.info('[fetchEventfrog] Keine Events nach Filter. Versuche Fallback auf Open Data BS...');
       fetchOpenDataBS(lat, lng, radius, category);
@@ -1110,12 +1152,27 @@ function fetchEventfrog(lat, lng, radius, category) {
     url: WORKER_PROXY_URL + encodeURIComponent(targetUrl),
     method: 'GET',
     dataType: 'json',
+    timeout: 15000,
     beforeSend: function () {
+      if (regionalDone) return;
       BLBS_UI.showLoading(true);
       BLBS_UI.hideAlert();
     },
-    success: function (response) {
-      const rohdaten = response && response.events ? response.events : [];
+    success: async function (response) {
+      let rohdaten = response && response.events ? response.events : [];
+      if (regionalDone) {
+        const batch = await loadRemainingEventPages(response, 'events', 'totalNumberOfResources',
+          page => $.ajax({
+            url: WORKER_PROXY_URL + encodeURIComponent(targetUrl + '&page=' + page),
+            dataType: 'json', timeout: 15000, headers: ajaxOptions.headers
+          }));
+        rohdaten = batch.items;
+        regionalIncomplete = batch.incomplete;
+        if (!rohdaten.length) {
+          regionalDone({ events: [], source: 'Eventfrog', failed: regionalIncomplete });
+          return;
+        }
+      }
 
       console.log('[fetchEventfrog] Empfangene rohe Events von Eventfrog (response.events.length):', rohdaten.length);
       if (rohdaten.length > 0) {
@@ -1156,6 +1213,10 @@ function fetchEventfrog(lat, lng, radius, category) {
       }
     },
     error: function (xhr, status, fehler) {
+      if (regionalDone) {
+        regionalDone({ events: [], source: 'Eventfrog', failed: true });
+        return;
+      }
       console.info(
         '[fetchEventfrog] Anfrage fehlgeschlagen (HTTP ' + (xhr.status || status) + ': ' + fehler + '). ' +
         'Wechsle automatisch zu Open Data Basel-Stadt (Fallback)...'
@@ -1170,7 +1231,7 @@ function fetchEventfrog(lat, lng, radius, category) {
       fetchOpenDataBS(lat, lng, radius, category);
     },
     complete: function () {
-      if (!wirdWeiterGeladen) {
+      if (!regionalDone && !wirdWeiterGeladen) {
         BLBS_UI.showLoading(false);
       }
     }
@@ -1186,23 +1247,40 @@ function fetchEventfrog(lat, lng, radius, category) {
 /**
  * Pfad B: Open Data Basel-Stadt Fallback (Dataset 100074) mit einheitlichen Sortierfeldern & Auto-Tags.
  */
-function fetchOpenDataBS(searchLat, searchLng, radius, category) {
+function fetchOpenDataBS(searchLat, searchLng, radius, category, regionalDone) {
   console.log('[fetchEvents] Rufe Open Data Basel-Stadt ab (https://data.bs.ch/api/explore/v2.1/catalog/datasets/100074/records)...');
 
   const primaryUrl   = 'https://data.bs.ch/api/explore/v2.1/catalog/datasets/100074/records';
   const secondaryUrl = 'https://data.bs.ch/api/explore/v2.1/catalog/datasets/100073/records';
+  const params = { limit: 100 };
+  if (regionalDone) {
+    const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Zurich' });
+    params.where = "datum_von >= date'" + today + "' OR datum_bis >= date'" + today + "'";
+    params.order_by = 'tag_datum, termin_key';
+  }
 
   function ladeDataset(apiUrl, istZweiterVersuch) {
     $.ajax({
       url: apiUrl,
       method: 'GET',
       dataType: 'json',
-      data: { limit: 100 },
+      timeout: 15000,
+      data: params,
       beforeSend: function () {
-        BLBS_UI.showLoading(true);
+        if (!regionalDone) BLBS_UI.showLoading(true);
       },
-      success: function (antwort) {
-        const rohdaten = (antwort && antwort.results) || [];
+      success: async function (antwort) {
+        let rohdaten = (antwort && antwort.results) || [];
+        let regionalIncomplete = false;
+        if (regionalDone) {
+          const batch = await loadRemainingEventPages(antwort, 'results', 'total_count', page => $.ajax({
+            url: apiUrl, dataType: 'json', timeout: 15000, data: { ...params, offset: (page - 1) * params.limit }
+          }));
+          rohdaten = batch.items;
+          regionalIncomplete = batch.incomplete;
+          // Für die Kartenübersicht ist nur 100074 ein Veranstaltungsdatensatz.
+          istZweiterVersuch = true;
+        }
 
         if (rohdaten.length > 0) {
           console.log('[fetchOpenDataBS] Echter Datensatz von ' + apiUrl + ' zur Strukturkontrolle:', rohdaten[0]);
@@ -1215,6 +1293,10 @@ function fetchOpenDataBS(searchLat, searchLng, radius, category) {
         }
 
         if (rohdaten.length === 0) {
+          if (regionalDone) {
+            regionalDone({ events: [], source: 'Open Data Basel-Stadt', failed: regionalIncomplete });
+            return;
+          }
           BLBS_UI.showAlert(
             '<i class="bi bi-search me-2"></i>' +
             'Keine Events in der Open Data BS-Datenbank gefunden.',
@@ -1364,7 +1446,8 @@ function fetchOpenDataBS(searchLat, searchLng, radius, category) {
         const dedupliziert = [];
 
         gemappt.forEach(function (evt) {
-          const schluessel = (evt.title + '|' + evt.location).toLowerCase().trim();
+          const schluessel = (evt.title + '|' + evt.location +
+            (regionalDone ? '|' + evt.beginTimestamp : '')).toLowerCase().trim();
           if (!gesehen.has(schluessel)) {
             gesehen.add(schluessel);
             dedupliziert.push(evt);
@@ -1372,12 +1455,17 @@ function fetchOpenDataBS(searchLat, searchLng, radius, category) {
         });
 
         const verarbeitet = dedupliziert.filter(function (evt) {
+          if (regionalDone) return true;
           if (!isInsideBlBsBbox(evt.lat, evt.lng)) return false;
           const passtKat = category === 'all' || evt.category === category;
           const passtRad = evt.distanceKm <= radius;
           return passtKat && passtRad;
         });
 
+        if (regionalDone) {
+          regionalDone({ events: verarbeitet, source: 'Open Data Basel-Stadt', failed: regionalIncomplete });
+          return;
+        }
         if (verarbeitet.length === 0) {
           BLBS_UI.showAlert(
             '<i class="bi bi-search me-2"></i>' +
@@ -1391,7 +1479,9 @@ function fetchOpenDataBS(searchLat, searchLng, radius, category) {
       },
       error: function (xhr, status, fehler) {
         console.error('[fetchOpenDataBS] Fehler bei Abruf von ' + apiUrl + ':', status, fehler);
-        if (!istZweiterVersuch) {
+        if (regionalDone) {
+          regionalDone({ events: [], source: 'Open Data Basel-Stadt', failed: true });
+        } else if (!istZweiterVersuch) {
           console.warn('[fetchOpenDataBS] Primäres Dataset fehlgeschlagen, versuche sekundäres Dataset...');
           ladeDataset(secondaryUrl, true);
         } else {
@@ -1404,7 +1494,7 @@ function fetchOpenDataBS(searchLat, searchLng, radius, category) {
         }
       },
       complete: function () {
-        BLBS_UI.showLoading(false);
+        if (!regionalDone) BLBS_UI.showLoading(false);
       }
     });
   }

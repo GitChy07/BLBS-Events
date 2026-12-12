@@ -14,9 +14,49 @@
   let assets;
   let map;
   let loading = false;
+  let events = [];
+  let renderPins;
+  let closeActivePin;
+  let regionalLoading = false;
+  let regionalLoaded = false;
+  let regionalWarning = '';
+
+  async function refreshRegionalEvents() {
+    if (regionalLoading || regionalLoaded) return;
+    regionalLoading = true;
+    $('#mapEventCount').text('Events für Basel-Landschaft und Basel-Stadt werden geladen …');
+    try {
+      const results = await loadRegionalEvents();
+      const failures = results.filter(result => result.failed).map(result => result.source);
+      regionalLoaded = !failures.length;
+      regionalWarning = failures.length ? ' Datenlage unvollständig: ' + failures.join(', ') + '.' : '';
+      const seen = new Set();
+      events = results.flatMap(result => result.events).filter(function (event) {
+        const key = [event.title, event.beginTimestamp, event.lat?.toFixed(4), event.lng?.toFixed(4)]
+          .join('|').toLowerCase().trim();
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
+    } catch (error) {
+      regionalWarning = ' Die Eventdaten konnten nicht geladen werden.';
+    } finally {
+      regionalLoading = false;
+      if (mapContainer.clientWidth) renderPins?.();
+    }
+  }
+  document.getElementById('mapTab').addEventListener('hidden.bs.tab', function () {
+    closeActivePin?.();
+  });
 
   document.getElementById('mapTab').addEventListener('shown.bs.tab', async function () {
-    if (map || loading) return;
+    if (map) {
+      map.resize();
+      renderPins?.();
+      refreshRegionalEvents();
+      return;
+    }
+    if (loading) return;
     if (!maplibre) {
       showError('Die Kartenbibliothek konnte nicht geladen werden. Lade die Seite erneut.');
       return;
@@ -33,7 +73,10 @@
         ]);
       }
       // Bootstrap kann den Tab während des Ladens wieder ausgeblendet haben.
-      if (mapContainer.clientWidth) initMap(...assets);
+      if (mapContainer.clientWidth) {
+        initMap(...assets);
+        refreshRegionalEvents();
+      }
     } catch (error) {
       console.warn('[Karte] Initialisierung fehlgeschlagen:', error);
       showError('Die Vektorkarte konnte nicht geladen werden. Prüfe die Verbindung und öffne den Kartentab erneut.');
@@ -48,6 +91,134 @@
 
   function showError(message) {
     $status.text(message).removeClass('alert-info d-none').addClass('alert-warning');
+  }
+
+  function createEventPin(group) {
+    const first = group[0];
+    const title = first.title || 'Veranstaltung';
+    const $pin = $('<div class="event-map-pin">');
+    const $toggle = $('<button type="button" class="event-map-toggle btn">')
+      .attr({ 'aria-expanded': 'false', 'aria-label': group.length > 1 ? title + ' und weitere Events' : title })
+      .appendTo($pin);
+    const $preview = $('<span class="event-map-preview">').appendTo($toggle);
+    const $photo = $('<span class="event-map-photo">')
+      .append('<i class="bi bi-calendar-event" aria-hidden="true"></i>').appendTo($preview);
+    if (/^https:\/\//i.test(first.imageUrl || '')) {
+      $('<img alt="" loading="lazy">').on('error', function () { window.handleEventImageError(this, 'bi-calendar-event'); })
+        .attr('src', first.imageUrl).appendTo($photo);
+    }
+    $('<span class="event-map-title">').text(title).appendTo($preview);
+    if (group.length > 1) $('<span class="badge text-bg-primary">').text(group.length).appendTo($preview);
+
+    const $details = $('<div class="event-map-details" hidden>')
+      .on('wheel', function (event) { event.stopPropagation(); }).appendTo($pin);
+    function renderDetails() {
+      if ($details.children().length) return;
+      group.forEach(function (event) {
+        const $entry = $('<div class="event-map-entry">').appendTo($details);
+        $('<strong>').text(event.title || 'Veranstaltung').appendTo($entry);
+        const place = event.venueName || event.location;
+        const facts = [event.date, place, event.price, event.minAge ? 'Ab ' + event.minAge + ' Jahren' : '']
+          .filter(value => value && value !== '–');
+        facts.forEach(fact => $('<div class="small">').text(fact).appendTo($entry));
+        const description = event.shortDescription || event.description;
+        if (description) $('<p class="small my-2">').text(description).appendTo($entry);
+        $('<button type="button" class="btn btn-sm btn-outline-primary mt-2">').text('Event öffnen')
+          .on('click', function () { $(document).trigger('blbs:openMapEvent', [event]); }).appendTo($entry);
+      });
+    }
+
+    let hovering = false;
+    let pointerType;
+    function close() {
+      hovering = false;
+      $toggle.attr('aria-expanded', 'false');
+      $details.prop('hidden', true);
+      $pin.removeClass('is-open');
+      if (closeActivePin === close) closeActivePin = null;
+    }
+    function open() {
+      if (closeActivePin === close) return;
+      closeActivePin?.();
+      closeActivePin = close;
+      renderDetails();
+      $toggle.attr('aria-expanded', 'true');
+      $details.prop('hidden', false);
+      $pin.addClass('is-open');
+    }
+    $pin.on('pointerenter', function (event) {
+      if (event.originalEvent.pointerType !== 'mouse') return;
+      hovering = true;
+      open();
+    }).on('pointerleave', function () {
+      if (hovering) close();
+    }).on('focusout', function (event) {
+      if (!hovering && !$pin[0].contains(event.relatedTarget)) close();
+    }).on('keydown', function (event) {
+      if (event.key === 'Escape') {
+        $toggle.trigger('focus');
+        close();
+      }
+    }).on('click dblclick touchstart touchend', function (event) { event.stopPropagation(); });
+    $toggle.on('pointerdown', function (event) {
+      pointerType = event.originalEvent.pointerType;
+    }).on('click', function (event) {
+      if (hovering && pointerType === 'mouse' && event.originalEvent?.detail) return;
+      if (closeActivePin === close) close();
+      else open();
+    });
+    return $pin[0];
+  }
+
+  function setupEventPins(cantons) {
+    let pins = [];
+
+    function layoutPins() {
+      const occupied = [];
+      const width = mapContainer.clientWidth;
+      const height = mapContainer.clientHeight;
+      if (!width) return;
+      pins.forEach(function (marker) {
+        const { x, y } = map.project(marker.getLngLat());
+        const element = marker.getElement();
+        const outside = x < 0 || x > width || y < 0 || y > height;
+        const compact = outside || occupied.some(point => Math.abs(point.x - x) < 152 && Math.abs(point.y - y) < 65);
+        element.classList.toggle('is-compact', compact);
+        element.classList.toggle('is-near-top', y < height / 2);
+        element.style.setProperty('--card-shift', Math.max(125, Math.min(x, width - 125)) - x + 'px');
+        element.style.setProperty('--preview-shift', Math.max(75, Math.min(x, width - 75)) - x + 'px');
+        element.style.setProperty('--details-height', Math.max(0, Math.max(y, height - y) - 66) + 'px');
+        if (!compact) occupied.push({ x, y });
+      });
+    }
+
+    renderPins = function () {
+      closeActivePin?.();
+      pins.forEach(marker => marker.remove());
+      const places = new Map();
+      events.forEach(function (event) {
+        if (event.hasOwnCoords === false || !Number.isFinite(event.lat) || !Number.isFinite(event.lng)) return;
+        const position = [event.lng, event.lat];
+        if (!findCanton(cantons, maplibre.MercatorCoordinate.fromLngLat(position))) return;
+        const key = position.map(value => value.toFixed(5)).join(',');
+        if (!places.has(key)) places.set(key, []);
+        places.get(key).push(event);
+      });
+
+      pins = Array.from(places.values(), function (group) {
+        return new maplibre.Marker({ element: createEventPin(group) })
+          .setLngLat([group[0].lng, group[0].lat]).addTo(map);
+      });
+      if (regionalLoading) return;
+      $('#mapEventCount').text((pins.length === 1 ? '1 Veranstaltungsort auf der Karte'
+        : pins.length > 1 ? pins.length + ' Veranstaltungsorte auf der Karte'
+        : 'Zurzeit keine kartierbaren Events in Basel-Landschaft und Basel-Stadt.') + regionalWarning);
+      layoutPins();
+    };
+
+    map.on('moveend', layoutPins);
+    map.on('resize', layoutPins);
+    renderPins();
   }
 
   function buildStyle(base, boundaries, details) {
@@ -258,6 +429,7 @@
     });
 
     map.on('click', function ({ lngLat }) {
+      closeActivePin?.();
       const canton = findCanton(cantons, maplibre.MercatorCoordinate.fromLngLat(lngLat));
       const features = canton ? [{
         type: 'Feature',
@@ -270,6 +442,7 @@
         : 'Dieser Punkt liegt ausserhalb von Basel-Landschaft und Basel-Stadt.');
     });
 
+    setupEventPins(cantons);
     map.once('load', function () { $status.addClass('d-none'); });
     map.on('error', function (event) {
       console.warn('[Karte] Darstellungsfehler:', event.error);
