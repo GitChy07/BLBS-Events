@@ -20,65 +20,43 @@ BLBS-Events ist eine rein clientseitige Webanwendung (HTML5 · CSS3 · JavaScrip
 | API | Zweck | URL |
 |-----|-------|-----|
 | **Swisstopo GeoAdmin** | Ortssuche & Koordinaten (Geo-Kodierung) | `https://api3.geo.admin.ch/rest/services/api/SearchServer` |
-| **Eventfrog Public API** / **Open Data BS** | Eventdaten für BL & BS | `https://eventfrog.ch/api/...` / `https://data.bs.ch` |
+| **Eventfrog Public API** / **Open Data BS** | Eventdaten für BL & BS | `https://api.eventfrog.net/public/v1/events` / `https://data.bs.ch` |
 | **OpenTransport** | ÖV-Verbindungen (Fahrplan) | `https://transport.opendata.ch/v1/connections` |
 
 ---
 
-## Projektstruktur
+## Einstieg ins Fachgespräch
 
-```
-BLBS-Events/
-├── index.html              ← Haupt-HTML (einzige HTML-Seite)
-├── css/
-│   └── style.css           ← Eigene CSS-Ergänzungen (minimal)
-├── js/
-│   ├── config.example.js   ← Vorlage für API-Keys (im Repo)
-│   ├── config.js           ← Lokale API-Keys (NICHT im Repo, via .gitignore)
-│   └── app.js              ← Haupt-Applikationslogik (jQuery)
-├── .gitignore
-└── README.md
-```
+Mit [KOMPETENZEN.md](KOMPETENZEN.md) kannst du die 18 Kompetenzen an einer Suche durchgehen. Im [Prüfprotokoll](PRUEFPROTOKOLL.md) stehen der Vorher-Nachher-Vergleich, die Validierung und bekannte Grenzen.
 
----
+## Start mit XAMPP
 
-## Setup / Ersteinrichtung
+1. Lege das Projekt unter `htdocs/BLBS-Events` ab und starte Apache.
+2. Öffne [BLBS-Events lokal](http://localhost/BLBS-Events/) im Browser. Die ES-Module brauchen einen Webserver mit JavaScript-MIME-Typ. Ein Doppelklick auf die HTML-Datei kann am lokalen Dateizugriff scheitern.
+3. Suche nach Basel, wähle einen Treffer und öffne die ÖV-Details. Bibliotheken und externe Datenquellen benötigen eine Internetverbindung.
 
-### Voraussetzungen
+Der bestehende Cloudflare Worker vermittelt Anfragen an Eventfrog. Ohne lokale Konfiguration kann der Browser für `js/config.js` einen 404 melden. Die Anwendung startet trotzdem. Für eine lokale Kopie der unveränderten Vorlage genügt in PowerShell bei fehlender Datei
 
-- Moderner Browser (Chrome, Firefox, Edge, Safari) mit aktiviertem JavaScript
-- Lokaler Webserver (z. B. **XAMPP** / MAMP / VS Code Live Server) – für CORS-freie API-Calls empfohlen
-
-### Schritt 1 – Repository klonen
-
-```bash
-git clone https://github.com/GitChy07/BLBS-Events
-cd BLBS-Events
+```powershell
+if (-not (Test-Path js/config.js)) { Copy-Item js/config.example.js js/config.js }
 ```
 
-### Schritt 2 – Konfigurationsdatei anlegen
+Die Vorlage ist optional. Vertrauliche Schlüssel gehören auf den Worker. Browserdateien und Anfragen können eingesehen werden, auch wenn Git die Datei ignoriert. Der Worker wird separat betrieben, sein Quellcode liegt hier nicht vor.
 
-Die Datei `js/config.js` ist über `.gitignore` vom Repo ausgeschlossen und muss lokal erstellt werden:
+## Wo finde ich was?
 
-```bash
-cp js/config.example.js js/config.js
-```
+| Pfad | Aufgabe |
+|---|---|
+| [index.html](index.html) und [css/style.css](css/style.css) | Bootstrap-Grundgerüst und eigene Gestaltung |
+| [js/core/init.js](js/core/init.js) | Einstieg, gespeicherte Suche und Eventhandler |
+| [js/core/](js/core/) | Formularaktionen, Zustand, Ergebnisse und Merkliste |
+| [js/api/](js/api/) | GeoAdmin, Eventfrog, Veranstaltungsorte, Basel-Stadt und ÖV |
+| [js/views/](js/views/) | DOM, Karten der Ergebnisliste, Details, Dialoge und Animationen |
+| [js/helpers/](js/helpers/) | Daten der Anbieter vereinheitlichen, Preise, Datum und Folgeseiten |
+| [js/extras/](js/extras/) | Vorschläge, Distanz, Filter und [Kartenansicht](js/extras/map/) |
+| [data/](data/) | Lokale Kantonsgrenzen und Kartendetails |
 
-Öffne danach `js/config.js` und ersetze `DEIN_API_KEY_HIER` durch deinen echten **Eventfrog API-Key**:
-
-```js
-const CONFIG = {
-  EVENTFROG_API_KEY: "dein-echter-api-key"
-};
-```
-
-> **Achtung:** Committe `js/config.js` niemals ins Git-Repository!
-
-### Schritt 3 – Anwendung starten
-
-Öffne `index.html` über deinen lokalen Webserver (z. B. `http://localhost/BLBS-Events/`).
-
----
+Der Browser löst die relativen `import`-Pfade selbst auf. Es gibt keinen Build-Schritt. Die alte Sicherung `js/app.js.bak` wird nicht geladen. Beschränke die VS-Code-Suche auf `js/**/*.js`, wenn du nur aktiven JavaScript-Code sehen willst.
 
 ## Verwendete Bibliotheken (CDN)
 
@@ -88,6 +66,7 @@ const CONFIG = {
 | Bootstrap Icons | 1.11.3 | `<head>` |
 | jQuery (full, min) | 3.7.1 | Ende `<body>` |
 | Bootstrap JS Bundle | 5.3.3 | Ende `<body>` |
+| MapLibre GL | 5.16.0 | CSS im Kopf, JS vor dem Einstiegspunkt |
 
 ---
 
