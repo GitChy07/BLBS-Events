@@ -1,11 +1,11 @@
 /* =============================================================
    BLBS-Events – style.css
-   Eigene CSS-Ergänzungen (minimal).
-   Das gesamte Haupt-Styling erfolgt über Bootstrap 5.
+   [C13] [C15] LERNRELEVANZ: HOCH · Ergänzungen zum Bootstrap-Layout.
+   [C4] Die Prüfung mit dem Nu HTML Checker steht in PRUEFPROTOKOLL.md.
    ============================================================= */
 
 /* ---------------------------------------------------------------
-   Klickbare Elemente: Event-Cards erhalten einen Zeiger-Cursor
+   [C13] Eigene Ergänzung zu .card: Event-Cards erhalten einen Zeiger-Cursor
    --------------------------------------------------------------- */
 .event-card {
   cursor: pointer;
@@ -68,7 +68,7 @@
 }
 
 /* ---------------------------------------------------------------
-   Ortssuche: Schwebendes Live-Autocomplete-Dropdown
+   [EXTRA] Ortssuche: Schwebendes Live-Autocomplete-Dropdown
    --------------------------------------------------------------- */
 .location-autocomplete-wrap {
   position: relative;
@@ -104,7 +104,7 @@
 }
 
 /* ---------------------------------------------------------------
-   Radius-Steuerung (Zahlenfeld + Stepper-Buttons)
+   [HILFSFUNKTION] Radius-Steuerung (Zahlenfeld + Stepper-Buttons)
    --------------------------------------------------------------- */
 
 .radius-stepper-group {
@@ -166,6 +166,11 @@
   gap: 0.4rem;
 }
 
+/* =============================================================
+   [C15] LERNRELEVANZ: HOCH
+   Bis einschliesslich 576 CSS-Pixel bleiben die Tags in einer Zeile.
+   Nur die Leiste scrollt seitwärts, die Seite bleibt gleich breit.
+   ============================================================= */
 @media (max-width: 576px) {
   .tag-filter-scroll {
     flex-wrap: nowrap;
@@ -194,6 +199,8 @@
   border-radius: 999px;
 }
 
+/* [EXTRA] [C15] clamp begrenzt 65 Prozent der Fensterhöhe
+   auf mindestens 22 und höchstens 46 rem. */
 #eventMap {
   height: clamp(22rem, 65vh, 46rem);
   background-color: #455367;
@@ -300,6 +307,8 @@
   bottom: auto;
 }
 
+/* [EXTRA] [C8] Bei Platzmangel bleibt der Punkt anklickbar.
+   Fokus oder Öffnen macht die kompakte Vorschau wieder sichtbar. */
 .event-map-pin.is-compact:not(.is-open):not(:focus-within) .event-map-preview {
   display: none;
 }
