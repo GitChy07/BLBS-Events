@@ -36,6 +36,7 @@ export function bindEvents() {
     }
     $('#locationInput').removeClass('is-invalid');
 
+    if (!document.getElementById('eventDate').reportValidity()) return;
     handleSearchSubmit(query, getSearchOptions());
   });
 

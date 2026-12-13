@@ -59,6 +59,17 @@ function eventTimeZone(value) {
   return /(?:Z|[+-]\d{2}:?\d{2})$/i.test(value) ? { timeZone: 'Europe/Zurich' } : {};
 }
 
+// [C5] Ein Datumsfeld liefert JJJJ-MM-TT. Auch die API-Daten brauchen
+// dieses Format. Bei einem UTC-Zeitstempel kann es in Basel bereits morgen sein.
+const swissDate = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Zurich' });
+
+export function readEventDate(rawDate) {
+  if (!rawDate || !Number.isFinite(Date.parse(rawDate))) return '';
+  if (eventTimeZone(rawDate).timeZone) return swissDate.format(new Date(rawDate));
+  // Ohne Zeitzone steht das lokale Datum bereits am Anfang des ISO-Texts.
+  return String(rawDate).slice(0, 10);
+}
+
 export function readEventStartTime(rawStart, timestamp) {
   const match = String(rawStart).match(/[T ](\d{2}:\d{2})/i);
   if (!match || timestamp === null) return '';

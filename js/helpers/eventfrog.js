@@ -13,6 +13,7 @@ import {
   enforceHttpsUrl,
   normalizeEventUrl,
   parseTimestampMs,
+  readEventDate,
   readEventStartTime,
   formatDatumBereich
 } from './format.js';
@@ -122,7 +123,7 @@ function readImageUrl(image) {
   return image?.url || '';
 }
 
-export function normalizeEventfrogEvents(rohdaten, locationsById, lat, lng, radius, category, forMap) {
+export function normalizeEventfrogEvents(rohdaten, locationsById, lat, lng, radius, forMap) {
   const gemappt = rohdaten.map(function (evt, i) {
     const eventTitle = (evt.title && (evt.title.de || evt.title.en)) ||
                        getI18n(evt.title) ||
@@ -185,6 +186,8 @@ export function normalizeEventfrogEvents(rohdaten, locationsById, lat, lng, radi
       title:            eventTitle,
       date:             formatDatumBereich(rawBegin, rawEnd),
       beginTimestamp:   beginTimestamp,
+      startDate: readEventDate(rawBegin),
+      endDate: readEventDate(rawEnd),
       startTime:        readEventStartTime(rawBegin, beginTimestamp),
       // ... übernimmt alle Ortsfelder in das gemeinsame Eventobjekt.
       ...venue,
@@ -207,9 +210,6 @@ export function normalizeEventfrogEvents(rohdaten, locationsById, lat, lng, radi
   return gemappt.filter(function (evt) {
     if (evt.cancelled) return false;
     if (forMap) return evt.hasOwnCoords;
-
-    const passtKat = category === 'all' || evt.category === category;
-    if (!passtKat) return false;
 
     // Bounding-Box BL/BS: Events ausserhalb der Region herausfiltern
     if (evt.hasOwnCoords && evt.distanceKm !== null) {

@@ -7,6 +7,9 @@
 // zurück. Die Karte lädt ihre Events unabhängig von der Liste.
 // ================================================================
 
+import { appState } from '../../core/state.js';
+import { saveStateToStorage } from '../../core/storage.js';
+import { filterEventsByOptions } from '../filters.js';
 import { loadRegionalEvents } from '../../api/regional.js';
 import { findCanton, closestBoundaryPoint } from './geometry.js';
 import { closeMapPin, createEventPin } from './pins.js';
@@ -30,6 +33,35 @@ let renderPins;
 let regionalLoading = false;
 let regionalLoaded = false;
 let regionalWarning = '';
+
+// [EXTRA] [C6] [C7] [C14] [C17] [C18] Filter für die ganze Region.
+// Die Optionen stammen aus der Suche. Die Auswahl bleibt je Ansicht getrennt.
+export function initMapFilters() {
+  const filters = appState.mapFilters;
+  $('#mapCategory').append($('#categorySelect option').clone()).val(filters.category);
+  $('#mapDate').val(filters.eventDate);
+  $('#mapEarliestTime').val(filters.earliestTime);
+
+  $('#mapFilters').on('change', 'select, input', updateMapFilters);
+  $('#resetMapFilters').on('click', function () {
+    $('#mapCategory').val('all');
+    $('#mapDate, #mapEarliestTime').val('');
+    updateMapFilters();
+  });
+}
+
+function updateMapFilters() {
+  if (!document.getElementById('mapDate').reportValidity()) return;
+  appState.mapFilters = {
+    category: $('#mapCategory').val(),
+    eventDate: $('#mapDate').val(),
+    earliestTime: $('#mapEarliestTime').val()
+  };
+  saveStateToStorage(appState);
+  // Während die Karte lädt, gibt es noch keine Funktion für die Marker.
+  // Der erste Aufruf nach dem Laden verwendet bereits die neue Auswahl.
+  renderPins?.();
+}
 
 async function refreshRegionalEvents() {
   if (regionalLoading || regionalLoaded) return;
@@ -132,14 +164,19 @@ function setupEventPins(cantons) {
   renderPins = function () {
     closeMapPin();
     pins.forEach(marker => marker.remove());
+    // [C5] Erst filtern, dann nach Ort gruppieren. Sonst bleiben im
+    // geöffneten Marker auch unpassende Veranstaltungen sichtbar.
+    const matches = filterEventsByOptions(events, appState.mapFilters);
     const places = new Map();
-    events.forEach(function (event) {
+    let eventCount = 0;
+    matches.forEach(function (event) {
       if (event.hasOwnCoords === false || !Number.isFinite(event.lat) || !Number.isFinite(event.lng)) return;
       const position = [event.lng, event.lat];
       if (!findCanton(cantons, maplibre.MercatorCoordinate.fromLngLat(position))) return;
       const key = position.map(value => value.toFixed(5)).join(',');
       if (!places.has(key)) places.set(key, []);
       places.get(key).push(event);
+      eventCount++;
     });
 
     pins = Array.from(places.values(), function (group) {
@@ -151,9 +188,14 @@ function setupEventPins(cantons) {
       return marker;
     });
     if (regionalLoading) return;
-    $('#mapEventCount').text((pins.length === 1 ? '1 Veranstaltungsort auf der Karte'
-      : pins.length > 1 ? pins.length + ' Veranstaltungsorte auf der Karte'
-      : 'Zurzeit keine kartierbaren Events in Basel-Landschaft und Basel-Stadt.') + regionalWarning);
+    // [C7] Ein Marker kann mehrere Events enthalten.
+    let message = '0 Events · Keine Treffer für diese Auswahl.';
+    if (eventCount > 0) {
+      const eventText = eventCount === 1 ? '1 Event' : eventCount + ' Events';
+      const placeText = pins.length === 1 ? '1 Veranstaltungsort' : pins.length + ' Veranstaltungsorte';
+      message = eventText + ' · ' + placeText;
+    }
+    $('#mapEventCount').text(message + regionalWarning);
     layoutPins();
   };
 

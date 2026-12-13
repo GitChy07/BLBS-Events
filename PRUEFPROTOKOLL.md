@@ -82,7 +82,7 @@ Die Breite der ersten Karte betrug bei diesen vier Fensterbreiten jeweils 296, 3
 
 **Werkzeug** Nu HTML Checker 26.12.12 (e4a9901) mit Java 22. Die Validierung erfolgte lokal. Der frühere Stand hatte unter anderem ein `img` ohne `src` oder `srcset`. Im erzeugten DOM lagen `h3`-Elemente in Karten mit `role="button"`. An Kartenmarkern meldete das Werkzeug noch verschachtelte Button-Rollen. Diese Stellen sind korrigiert.
 
-**Geprüfter Endstand** [index.html](index.html), [css/style.css](css/style.css) und sieben temporäre HTML-Snapshots aus Chromium. Die ersten fünf zeigten Vorschläge, Treffer, Detail mit ÖV, Merklisten-Dialog und den Zustand nach einem Marker-Klick. Zwei weitere enthielten die echte Trefferliste und ein echtes Detail. Die Snapshots enthalten externe Daten und gehören nicht ins Repository.
+**Geprüfter Stand des Refactorings** [index.html](index.html), [css/style.css](css/style.css) und sieben temporäre HTML-Snapshots aus Chromium. Die ersten fünf zeigten Vorschläge, Treffer, Detail mit ÖV, Merklisten-Dialog und den Zustand nach einem Marker-Klick. Zwei weitere enthielten die echte Trefferliste und ein echtes Detail. Die Snapshots enthalten externe Daten und gehören nicht ins Repository.
 
 Die vollständige JSON-Ausgabe der gemeinsamen Prüfung bei Exitcode 0 lautete
 
@@ -113,3 +113,15 @@ Die vollständige JSON-Ausgabe der gemeinsamen Prüfung bei Exitcode 0 lautete
 - **Datenqualität.** Basel-Stadt liefert teils nur ein Datum. Bei gesetzter Uhrzeit werden Events ohne bekannte Startzeit ausgeschlossen. Eventfrog erlaubt im lokalen Nachfilter eine Distanzabweichung von 25 %. Die Liste nutzt höchstens die erste Seite je Quelle. Bei einer Merkliste mit IDs ausserhalb der aktuellen Treffer kann nur die ID erscheinen.
 - **Betrieb.** Ohne `js/config.js` ist eine 404-Meldung für die optionale Datei möglich. Der Worker funktionierte im Browsertest trotzdem. Für HTML-Beschreibungen verwendet das Projekt weiterhin eine einfache Sperrliste. Sie schützt nicht vollständig vor beliebigem fremdem Markup.
 - **Abgrenzung.** Die öffentliche Git-Historie wurde nicht verändert. Die Einschätzung in [KOMPETENZEN.md](KOMPETENZEN.md) ersetzt weder dein Lernjournal noch die mündliche Beurteilung.
+
+## Ergänzung zum Datumsfilter und zur Kartenübersicht
+
+**Ausgangspunkt** `f32c6a0`. Seit diesem Stand teilen sich Liste und Karte [filterEventsByOptions](js/extras/filters.js). Die Karte speichert ihre Auswahl getrennt unter `mapFilters`, zählt passende Events vor der Gruppierung und aktualisiert die Marker direkt. Das Datum der Ortssuche fliesst in beide API-Abfragen ein. Die bisherigen Mengenbegrenzungen der Liste gelten weiterhin.
+
+**Erneute Prüfung in Chromium am 13. Dezember 2026**
+
+- Mit Testdaten ergaben vier Events drei Orte. Zwei Konzerte lagen am selben Ort. Ein Zeitfilter reduzierte diese Gruppe auf ein Konzert. Ein anderer Tag lieferte null Treffer und entfernte alle Marker. Zurücksetzen brachte alle vier Events zurück.
+- Getrennte Auswahl in Karte und Liste nach F5, kombinierte Kategorie-, Datums- und Zeitfilter, Start genau zur Mindestzeit, Tageswechsel in Zürich, mehrtägige Events und Pausentage bei Basel-Stadt bestanden.
+- Bei 320, 375, 768, 1024 und 1280 CSS-Pixeln entstand in beiden Ansichten kein horizontaler Seitenüberlauf. Die bisherigen Browserprüfungen für Ortssuche, ÖV, Merkliste, Sortierung und Fehlerfälle liefen ebenfalls durch.
+- Live-Suche für Basel am 19. Dezember 2026 als gewähltem Veranstaltungstag ergab im Test 98 Eventfrog-Treffer. Beim simulierten Worker-Ausfall ergab die echte Abfrage für den 13. Dezember zwei Basler Treffer. Die Kartenfilter wurden mit kontrollierten Testdaten geprüft.
+- [C4] Nu HTML Checker 26.12.12 meldete für HTML, CSS und acht aktuelle DOM-Snapshots keine Fehler und keine Warnungen. Darunter waren die gefilterte Karte und beide Live-Listen.

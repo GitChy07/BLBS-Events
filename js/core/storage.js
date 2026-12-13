@@ -29,6 +29,14 @@ export function loadStateFromStorage() {
     const saved = JSON.parse(roh);
     if (!saved || !Array.isArray(saved.bookmarks)) return null;
     if (!Array.isArray(saved.activeTags)) saved.activeTags = [];
+    // Ältere Speicherstände enthalten noch keine Datums- oder Kartenfilter.
+    // Nur Werte im Format des HTML-Datumsfelds gehen zurück an die APIs.
+    const datePattern = /^\d{4}-\d{2}-\d{2}$/;
+    if (!datePattern.test(saved.eventDate)) saved.eventDate = '';
+    if (!saved.mapFilters || typeof saved.mapFilters !== 'object') {
+      saved.mapFilters = { category: 'all', eventDate: '', earliestTime: '' };
+    }
+    if (!datePattern.test(saved.mapFilters.eventDate)) saved.mapFilters.eventDate = '';
     return saved;
   } catch (err) {
     console.warn('[BLBS-Events] localStorage-Lesen fehlgeschlagen:', err);

@@ -12,19 +12,23 @@ import { fetchEventfrogLocations } from './venues.js';
 import { onEventsLoaded } from '../core/results.js';
 import { apiKey, WORKER_PROXY_URL } from '../core/state.js';
 import { getLocationIds, normalizeEventfrogEvents } from '../helpers/eventfrog.js';
+import { filterEventsByOptions } from '../extras/filters.js';
 import { todayInZurich } from '../helpers/format.js';
 import { loadRemainingEventPages } from '../helpers/pagination.js';
 import { showLoading, showAlert, hideAlert } from '../views/status.js';
 
-export function fetchEventfrog(lat, lng, radius, category, regionalDone) {
-  const today = todayInZurich();
+export function fetchEventfrog(search, regionalDone) {
+  const { searchLat, searchLng, radius, category, eventDate, earliestTime } = search;
+  // Wir behalten die Eingaben dieser Anfrage auch für einen möglichen Fallback.
+  const options = { searchLat, searchLng, radius, category, eventDate, earliestTime };
   const pageSize = regionalDone ? 1000 : 100;
   const query = new URLSearchParams({
-    lat: lat,
-    lng: lng,
+    lat: searchLat,
+    lng: searchLng,
     r: radius,
     perPage: pageSize,
-    from: today
+    // [C9] Bei späteren Terminen beginnen die ersten 100 Treffer am gewählten Tag.
+    from: eventDate || todayInZurich()
   });
   const targetUrl = 'https://api.eventfrog.net/public/v1/events?' + query.toString();
 
@@ -32,21 +36,22 @@ export function fetchEventfrog(lat, lng, radius, category, regionalDone) {
   let regionalIncomplete = false;
 
   function verarbeiteEventfrogEvents(rohdaten, locationsById) {
-    const verarbeitet = normalizeEventfrogEvents(rohdaten, locationsById, lat, lng, radius, category, Boolean(regionalDone));
+    const events = normalizeEventfrogEvents(rohdaten, locationsById, searchLat, searchLng, radius, Boolean(regionalDone));
 
     if (regionalDone) {
-      regionalDone({ events: verarbeitet, source: 'Eventfrog', failed: regionalIncomplete });
+      regionalDone({ events: events, source: 'Eventfrog', failed: regionalIncomplete });
       return;
     }
-    if (verarbeitet.length === 0) {
+    const matches = filterEventsByOptions(events, options);
+    if (matches.length === 0) {
       console.info('[fetchEventfrog] Keine Events nach Filter. Versuche Fallback auf Open Data BS...');
       wirdWeiterGeladen = true;
       showAlert('Keine passenden Eventfrog-Treffer. Suche in Open Data Basel-Stadt.', 'info');
-      fetchOpenDataBS(lat, lng, radius, category);
+      fetchOpenDataBS(options);
       return;
     }
 
-    onEventsLoaded(verarbeitet, 'eventfrog');
+    onEventsLoaded(matches, 'eventfrog');
   }
 
   // [C9] [C10] Die API-Adresse ist ein Parameter des Workers. Ohne Kodierung
@@ -82,7 +87,7 @@ export function fetchEventfrog(lat, lng, radius, category, regionalDone) {
         console.info('[fetchEventfrog] Eventfrog lieferte keine Events in response.events. Wechsle zu Open Data BS Fallback...');
         wirdWeiterGeladen = true;
         showAlert('Eventfrog liefert keine Events. Suche in Open Data Basel-Stadt.', 'info');
-        fetchOpenDataBS(lat, lng, radius, category);
+        fetchOpenDataBS(options);
         return;
       }
 
@@ -133,7 +138,7 @@ export function fetchEventfrog(lat, lng, radius, category, regionalDone) {
         'Automatisch umgeschaltet auf <strong>Open Data Basel-Stadt</strong>.',
         'info'
       );
-      fetchOpenDataBS(lat, lng, radius, category);
+      fetchOpenDataBS(options);
     },
     complete: function () {
       if (!regionalDone && !wirdWeiterGeladen) {

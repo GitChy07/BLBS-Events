@@ -25,6 +25,12 @@ BLBS-Events ist eine rein clientseitige Webanwendung (HTML5 · CSS3 · JavaScrip
 
 ---
 
+## Events filtern
+
+In der Eventsuche kannst du Kategorie, Datum und «Uhrzeit ab» kombinieren. Starte die Suche mit dem Button oder einem Ortsvorschlag. Die Karte bietet dieselben drei Filter für die gesamte Region und reagiert sofort. Sie zählt Veranstaltungen und Orte getrennt. «Filter zurücksetzen» betrifft nur die Karte.
+
+Beide Ansichten speichern ihre Auswahl getrennt. Ohne Datum sind alle geladenen Veranstaltungstage möglich. Bei gesetzter Uhrzeit werden nur Events mit bekannter Startzeit ab der gewählten Minute angezeigt.
+
 ## Einstieg ins Fachgespräch
 
 Mit [KOMPETENZEN.md](KOMPETENZEN.md) kannst du die 18 Kompetenzen an einer Suche durchgehen. Im [Prüfprotokoll](PRUEFPROTOKOLL.md) stehen der Vorher-Nachher-Vergleich, die Validierung und bekannte Grenzen.

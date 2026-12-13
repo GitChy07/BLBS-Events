@@ -43,23 +43,15 @@ export function onEventsLoaded(events, source) {
 }
 
 // [C7] Die sortierte Liste bestimmt Anzeige und spätere Klickziele.
-// filter behält ein Event nur, wenn seine Startzeit die Bedingung erfüllt.
+// Kategorie, Datum und Uhrzeit wurden bereits beim API-Abruf geprüft.
 export function applyFiltersAndSort() {
-  const earliestTime = appState.earliestTime;
-  let timeFiltered = appState.events;
-  if (earliestTime) {
-    timeFiltered = appState.events.filter(function (event) {
-      // Beide Uhrzeiten stehen im Format HH:MM, z. B. 09:30 vor 12:15.
-      return event.startTime && event.startTime >= earliestTime;
-    });
-  }
-  const tagStats = computeTagStats(timeFiltered);
-  const filtered = filterEventsByTags(timeFiltered, appState.activeTags);
+  const tagStats = computeTagStats(appState.events);
+  const filtered = filterEventsByTags(appState.events, appState.activeTags);
   const sorted   = sortEvents(filtered, appState.sortBy);
 
   appState.displayedEvents = sorted;
 
   renderTagFilters(tagStats, appState.activeTags);
-  updateResultsMeta(sorted.length, timeFiltered.length, appState.sortBy);
-  renderEvents(sorted, appState.bookmarks, appState.activeTags.length > 0, earliestTime);
+  updateResultsMeta(sorted.length, appState.events.length, appState.sortBy);
+  renderEvents(sorted, appState.bookmarks, appState.activeTags.length > 0);
 }

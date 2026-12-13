@@ -2,7 +2,7 @@
 // [C5] Suche steuern · [C17] Auswahl speichern
 // LERNRELEVANZ: HOCH
 // Das Formular übergibt Ort und Optionen. Die geschweiften Klammern im
-// Parameter entpacken drei Eigenschaften des Objekts. Eine gewählte
+// Parameter entpacken vier Eigenschaften des Objekts. Eine gewählte
 // Empfehlung enthält bereits Koordinaten und überspringt searchLocation.
 // ================================================================
 
@@ -14,9 +14,10 @@ import { normalizeStartTime } from '../helpers/format.js';
 import { clampRadius } from '../views/form.js';
 import { hideAlert, resetViews } from '../views/status.js';
 
-function updateSearchOptions({ radius, category, earliestTime }) {
+function updateSearchOptions({ radius, category, eventDate, earliestTime }) {
   appState.radius     = clampRadius(radius);
   appState.category   = category || 'all';
+  appState.eventDate  = eventDate;
   appState.earliestTime = normalizeStartTime(earliestTime);
 }
 
@@ -43,7 +44,7 @@ export function handleAutocompleteSelect(suggestion, options) {
   saveStateToStorage(appState);
   resetViews();
 
-  fetchEventfrog(suggestion.lat, suggestion.lon, appState.radius, appState.category);
+  fetchEventfrog(appState);
 }
 
 export function handleRadiusChange(newRadius) {
@@ -52,6 +53,6 @@ export function handleRadiusChange(newRadius) {
 
   if (appState.searchLat !== null && appState.searchLng !== null) {
     hideAlert();
-    fetchEventfrog(appState.searchLat, appState.searchLng, appState.radius, appState.category);
+    fetchEventfrog(appState);
   }
 }

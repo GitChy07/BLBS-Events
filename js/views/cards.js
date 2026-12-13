@@ -17,9 +17,8 @@ import { showAlert } from './status.js';
  * @param {Array<Object>} events
  * @param {Array<string>} bookmarks
  * @param {boolean} [hasActiveTagFilter=false]
- * @param {string} [earliestTime]
  */
-export function renderEvents(events, bookmarks, hasActiveTagFilter, earliestTime) {
+export function renderEvents(events, bookmarks, hasActiveTagFilter) {
   const $container  = $('#eventsContainer');
   const bookmarkArr = Array.isArray(bookmarks) ? bookmarks : [];
   $container.empty();
@@ -40,9 +39,7 @@ export function renderEvents(events, bookmarks, hasActiveTagFilter, earliestTime
     } else {
       showAlert(
         '<i class="bi bi-search me-2"></i>' +
-        (earliestTime
-          ? 'Keine Events ab ' + esc(earliestTime) + ' Uhr gefunden. Passe die Uhrzeit, den Radius oder die Kategorie an.'
-          : 'Keine Events im gewählten Bereich gefunden. Bitte Radius oder Kategorie anpassen.'),
+        'Keine Events im gewählten Bereich gefunden. Bitte Radius oder Filter anpassen.',
         'warning'
       );
       $('#resultsSection').addClass('d-none');

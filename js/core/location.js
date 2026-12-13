@@ -10,6 +10,7 @@
 import { fetchEventfrog } from '../api/eventfrog.js';
 import { requestLocations } from '../api/geoadmin.js';
 import { appState } from './state.js';
+import { saveStateToStorage } from './storage.js';
 import { esc } from '../views/content.js';
 import { showLoading, showAlert } from '../views/status.js';
 
@@ -28,7 +29,8 @@ export function searchLocation(query) {
     appState.searchLat = best.lat;
     appState.searchLng = best.lon;
     appState.locationLabel = best.label;
-    fetchEventfrog(best.lat, best.lon, appState.radius, appState.category);
+    saveStateToStorage(appState);
+    fetchEventfrog(appState);
   }, function (xhr, status) {
     showLoading(false);
     showAlert('Fehler bei der Ortssuche (' + (xhr.status || status) + '). Bitte Internetverbindung prüfen.', 'danger');

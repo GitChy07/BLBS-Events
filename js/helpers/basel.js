@@ -2,7 +2,7 @@
 // [HILFSFUNKTION] [C5] Basler Datensätze vereinheitlichen
 // LERNRELEVANZ: MITTEL
 // forEach besucht jeden Datensatz. Ein return innerhalb des Callbacks
-// überspringt nur diesen Eintrag. Das Set verhindert doppelte Einträge nach
+// überspringt nur diesen Eintrag. Eine Map gruppiert Einträge nach
 // Titel und Ort, auf der Karte zusätzlich nach Startzeit.
 // ================================================================
 
@@ -11,12 +11,13 @@ import { buildUnifiedTags, mappeKategorie } from '../extras/tags.js';
 import {
   enforceHttpsUrl,
   parseTimestampMs,
+  readEventDate,
   readEventStartTime,
   formatDatum
 } from './format.js';
 import { parseNumericPrice } from './prices.js';
 
-export function normalizeBaselEvents(rohdaten, searchLat, searchLng, radius, category, forMap) {
+export function normalizeBaselEvents(rohdaten, searchLat, searchLng, radius, forMap) {
   const gemappt = [];
 
   rohdaten.forEach(function (eintrag, i) {
@@ -135,6 +136,9 @@ export function normalizeBaselEvents(rohdaten, searchLat, searchLng, radius, cat
       title:           titel,
       date:            datumText,
       beginTimestamp:  beginTimestamp,
+      scheduledDays: eintrag.tag_datum ? [readEventDate(eintrag.tag_datum)] : null,
+      startDate: readEventDate(rawBegin),
+      endDate: readEventDate(rawEnd),
       startTime:       readEventStartTime(rawBegin, beginTimestamp),
       location:        ortText,
       locationName:    ortName,
@@ -154,23 +158,25 @@ export function normalizeBaselEvents(rohdaten, searchLat, searchLng, radius, cat
     });
   });
 
-  const gesehen      = new Set();
-  const dedupliziert = [];
+  // Ein mehrtägiger Anlass kann pro Tag eine eigene Zeile haben.
+  // Die Karte zeigt ihn einmal und behält alle Termine für den Datumsfilter.
+  const uniqueEvents = new Map();
+  for (const event of gemappt) {
+    let key = event.title + '|' + event.location;
+    if (forMap) key += '|' + event.beginTimestamp;
+    key = key.toLowerCase().trim();
 
-  gemappt.forEach(function (evt) {
-    const schluessel = (evt.title + '|' + evt.location +
-      (forMap ? '|' + evt.beginTimestamp : '')).toLowerCase().trim();
-    if (!gesehen.has(schluessel)) {
-      gesehen.add(schluessel);
-      dedupliziert.push(evt);
+    const existing = uniqueEvents.get(key);
+    if (!existing) {
+      uniqueEvents.set(key, event);
+    } else if (existing.scheduledDays && event.scheduledDays) {
+      existing.scheduledDays.push(...event.scheduledDays);
     }
-  });
+  }
 
-  return dedupliziert.filter(function (evt) {
+  return Array.from(uniqueEvents.values()).filter(function (evt) {
     if (forMap) return true;
     if (!isInsideBlBsBbox(evt.lat, evt.lng)) return false;
-    const passtKat = category === 'all' || evt.category === category;
-    const passtRad = evt.distanceKm <= radius;
-    return passtKat && passtRad;
+    return evt.distanceKm <= radius;
   });
 }

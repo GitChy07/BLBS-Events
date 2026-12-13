@@ -82,6 +82,7 @@ function selectSuggestion(idx) {
   $('#locationInput').val(item.label).removeClass('is-invalid');
   closeAutocomplete();
 
+  if (!document.getElementById('eventDate').reportValidity()) return;
   handleAutocompleteSelect(item, getSearchOptions());
 }
 

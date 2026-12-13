@@ -7,21 +7,21 @@
 | [C1](#c1) | Kommentare | erfüllt | [js/core/selection.js](js/core/selection.js#L15) |
 | [C2](#c2) | Coding-Standards | erfüllt | [js/views/form.js](js/views/form.js#L10) |
 | [C3](#c3) | Versionierung | teilweise erfüllt | [.gitignore](.gitignore#L1) |
-| [C4](#c4) | Validierung | erfüllt | [index.html](index.html#L351) |
+| [C4](#c4) | Validierung | erfüllt | [index.html](index.html#L359) |
 | [C5](#c5) | Funktionen | erfüllt | [js/core/search.js](js/core/search.js#L17) |
 | [C6](#c6) | Eventhandler | erfüllt | [js/core/events.js](js/core/events.js#L27) |
 | [C7](#c7) | DOM ändern | erfüllt | [js/views/details.js](js/views/details.js#L44) |
 | [C8](#c8) | Sichtbarkeit | erfüllt | [js/views/details.js](js/views/details.js#L55) |
 | [C9](#c9) | Asynchrone Abfrage | erfüllt | [js/api/geoadmin.js](js/api/geoadmin.js#L58) |
-| [C10](#c10) | Drei APIs | erfüllt | [js/api/eventfrog.js](js/api/eventfrog.js#L22) |
-| [C11](#c11) | Fehlermeldungen | erfüllt | [js/core/location.js](js/core/location.js#L19) |
-| [C12](#c12) | Animationen | erfüllt | [js/views/cards.js](js/views/cards.js#L169) |
-| [C13](#c13) | Bootstrap | erfüllt | [index.html](index.html#L210) |
+| [C10](#c10) | Drei APIs | erfüllt | [js/api/eventfrog.js](js/api/eventfrog.js#L25) |
+| [C11](#c11) | Fehlermeldungen | erfüllt | [js/core/location.js](js/core/location.js#L20) |
+| [C12](#c12) | Animationen | erfüllt | [js/views/cards.js](js/views/cards.js#L166) |
+| [C13](#c13) | Bootstrap | erfüllt | [index.html](index.html#L218) |
 | [C14](#c14) | jQuery | erfüllt | [js/views/bookmarks.js](js/views/bookmarks.js#L16) |
 | [C15](#c15) | Responsives Layout | erfüllt | [css/style.css](css/style.css#L174) |
 | [C16](#c16) | JSON darstellen | erfüllt | [js/views/transport.js](js/views/transport.js#L72) |
 | [C17](#c17) | WebStorage | erfüllt | [js/core/storage.js](js/core/storage.js#L14) |
-| [C18](#c18) | Wiederherstellung | erfüllt | [js/core/init.js](js/core/init.js#L46) |
+| [C18](#c18) | Wiederherstellung | erfüllt | [js/core/init.js](js/core/init.js#L54) |
 
 **So liest du die Einschätzung.** «Erfüllt» bedeutet hier, dass du die Umsetzung am Projekt zeigen kannst. Die mündliche Beurteilung bleibt bei der Lehrperson. «Teilweise erfüllt» bezeichnet einen begrenzten Nachweis. «Offen» wäre ein fehlender Nachweis. Die Tests stehen im [Prüfprotokoll](PRUEFPROTOKOLL.md).
 
@@ -52,11 +52,11 @@ flowchart TD
     A["Vorschlag ausgewählt"] --> D["handleAutocompleteSelect · Auswahl speichern"]
     D --> L
     L --> E["fetchEventfrog · Worker"]
-    E -->|Events| M["Orte bei Bedarf nachladen und Daten vereinheitlichen"]
+    E -->|Events| M["Orte ergänzen, Daten vereinheitlichen und Filter prüfen"]
     E -->|Fehler oder leer| B["fetchOpenDataBS · 100074"]
     M -->|Keine passenden Events| B
     M -->|Treffer| R["onEventsLoaded"]
-    B -->|Antwort| N["normalizeBaselEvents"]
+    B -->|Antwort| N["normalizeBaselEvents und Filter prüfen"]
     B -->|Fehler| X
     N -->|Leer| X
     N -->|Treffer| R
@@ -66,21 +66,31 @@ flowchart TD
     K -->|Details| O["showSelectedEvent → ÖV bei passendem Ziel"]
     O --> U["Tabelle oder Hinweis"]
     K -->|Merken| W["ID ändern und erneut speichern"]
-    K -->|Filter oder Sortierung| J["Auswahl speichern"]
+    K -->|Tag oder Sortierung| J["Auswahl speichern"]
     J --> F
     Z["Refresh · initApp"] --> Y["localStorage lesen und Formular füllen"]
     Y -->|Gültige letzte Suche| E
 ```
 
 1. **Start.** [index.html](index.html) lädt die Bibliotheken und [init.js](js/core/init.js). `import` holt benannte Funktionen aus anderen Dateien, `export` gibt sie frei. Module teilen sich das Objekt [appState](js/core/state.js). `ready(initApp)` registriert die Funktion. `initApp()` würde sie sofort ausführen.
-2. **Eingabe.** [bindEvents](js/core/events.js) liest `val().trim()`. Bei leerem Text stoppt `return`. [handleSearchSubmit](js/core/search.js) setzt Kategorie, Radius und früheste Uhrzeit und entfernt alte Tags. [searchLocation](js/core/location.js) startet die Ortssuche.
+2. **Eingabe.** [bindEvents](js/core/events.js) liest `val().trim()`. Bei leerem Text stoppt `return`. [handleSearchSubmit](js/core/search.js) setzt Kategorie, Radius, Datum und früheste Uhrzeit und entfernt alte Tags. [searchLocation](js/core/location.js) startet die Ortssuche.
 3. **Ort.** [requestLocations](js/api/geoadmin.js) schickt `searchText`, `type`, `origins` und `limit`. jQuery verarbeitet den JSON-Text. `map(parseGeoAdminLocation)` liest `attrs.lat`, `attrs.lon` und das Label. Ungültige Treffer ergeben `null` und verschwinden mit `filter(Boolean)`. Der erste passende Ort bestimmt die Suche. Bei [Autovervollständigung](js/extras/autocomplete.js) erfolgt die Anfrage schon nach 250 ms Tipp-Pause. Ein ausgewählter Vorschlag liefert die Koordinaten direkt.
 4. **Events.** [fetchEventfrog](js/api/eventfrog.js) baut aus Ort, Radius und Datum eine URL. Der Browser fragt den Worker an. Die Ziel-URL ist ein kodierter Parameter. [fetchEventfrogLocations](js/api/venues.js) ergänzt bei Bedarf die Veranstaltungsorte. Die Orts-IDs werden gruppiert, damit dieselbe Adresse nicht mehrmals angefragt wird.
 5. **Gemeinsame Form.** [normalizeEventfrogEvents](js/helpers/eventfrog.js) verarbeitet Titel, Preis, Zeit, Ort und Tags. Die [Luftlinie](js/extras/distance.js) wird nur bei vorhandenen Koordinaten berechnet. Die Liste schliesst abgesagte Events aus. Beim Nachfiltern von Eventfrog gilt eine Toleranz von 25 % auf den Radius. Ohne genaue Position zeigt die Liste einen Umkreishinweis. Die Karte verlangt echte Koordinaten.
 6. **Ersatzquelle.** Bei Fehlern, leerer Antwort oder fehlenden passenden Treffern lädt [fetchOpenDataBS](js/api/basel.js) aktuelle Termine mit Standort. [normalizeBaselEvents](js/helpers/basel.js) übersetzt `name`, `geo_point_2d` und weitere Felder in dieselbe Form. Hier gilt der eingestellte Radius ohne Zuschlag. Die Liste lädt pro Quelle die erste Seite mit höchstens 100 Datensätzen. Die [Karte](js/extras/map/map.js) holt beide Quellen parallel und lädt Folgeseiten.
 7. **Speichern vor der Anzeige.** [onEventsLoaded](js/core/results.js) übernimmt die Daten und entfernt nicht mehr verfügbare Tags. [saveStateToStorage](js/core/storage.js) speichert unter `blbsEventsState` eine Kopie mit leeren Trefferlisten. Danach folgen Quellenhinweis und `applyFiltersAndSort`. Falls der Speicher gesperrt ist, läuft die Anzeige weiter.
-8. **DOM.** Die [Filter](js/extras/filters.js) prüfen Uhrzeit und alle aktiven Tags. Die Sortierung arbeitet auf einer Kopie. `displayedEvents` enthält die sichtbare Reihenfolge. [renderEvents](js/views/cards.js) leert den Container und hängt Karten an. Ein Klick nutzt `data-event-index`. Ein Index ändert sich durch Sortieren, eine Event-ID bleibt dabei gleich.
+8. **DOM.** Die [Filter](js/extras/filters.js) prüfen nach der Vorauswahl alle aktiven Tags. Die Sortierung arbeitet auf einer Kopie. `displayedEvents` enthält die sichtbare Reihenfolge. [renderEvents](js/views/cards.js) leert den Container und hängt Karten an. Ein Klick nutzt `data-event-index`. Ein Index ändert sich durch Sortieren, eine Event-ID bleibt dabei gleich.
 9. **Nach der Anzeige.** [showSelectedEvent](js/core/selection.js) öffnet das Detail und startet bei unterschiedlichem Start und Ziel die [ÖV-Anfrage](js/api/transport.js). [toggleBookmarkState](js/core/bookmarks.js) speichert die ID sofort. [Filteraktionen](js/core/filterActions.js) speichern ebenfalls und nutzen die vorhandenen Treffer. Eine Radiusänderung startet dagegen eine neue Anfrage. Beim Refresh führt `initApp` die gespeicherte Suche mit aktuellen Daten aus.
+
+### Wie grenzt die Karte die Treffer ein?
+
+**Live-Demo für C5, C6, C7, C17 und C18.** Suche einen Ort mit Datum und wechsle zur Karte. Wähle dort eine Kategorie, einen Tag und eine Uhrzeit. Beobachte die Zahl über der Karte und öffne einen Marker mit mehreren Events. Setze die Kartenfilter zurück und wechsle zur Liste. Das Suchdatum der Liste bleibt erhalten.
+
+1. [initMapFilters](js/extras/map/map.js) kopiert die Kategorien des Suchformulars. Bei `change` übernimmt `updateMapFilters` die drei Werte in `appState.mapFilters`. Diese Auswahl wird getrennt von der Ortssuche gesichert.
+2. [filterEventsByOptions](js/extras/filters.js) verwendet `filter`. Der Callback prüft für jedes Event alle ausgefüllten Felder. Ein einziges `false` schliesst es aus. Das ursprüngliche Array bleibt für das Zurücksetzen erhalten.
+3. Die Liste sendet den gewählten Tag als Startdatum an Eventfrog oder fragt bei Basel-Stadt den genauen `tag_datum` ab. Danach prüfen beide Quellen die Auswahl lokal. Die Karte lädt regionale Daten unabhängig von der Ortssuche. Jeder Filterwechsel nutzt diese Daten direkt.
+4. [readEventDate](js/helpers/format.js) beachtet die Schweizer Zeitzone. Bei einem durchgehenden Event zählen Start- und Endtag mit. Sind einzelne Termine aus Basel-Stadt bekannt, zählen nur diese Tage. «Uhrzeit ab» vergleicht die Startzeit einschliesslich der gewählten Minute. Events ohne bekannte Startzeit fallen bei gesetzter Uhrzeit weg.
+5. `renderPins` gruppiert passende Events innerhalb der Kantonsgrenzen nach Koordinaten. Zwei passende Konzerte in derselben Halle ergeben zwei Events und einen Marker. `initApp` übernimmt nach F5 die getrennten Filter und leert vergangene Datumswerte.
 
 **Übung mit Haltepunkten.** Setze in den DevTools je einen Haltepunkt bei `handleSearchSubmit`, im `success` von `requestLocations`, in `onEventsLoaded` und bei `$container.append($card)`. Tippe Basel und drücke Enter ohne Auswahl. Sag vor jedem Fortsetzen voraus, ob gerade Text, Koordinaten, Eventobjekte oder HTML vorliegen. Wiederhole es mit einer Vorschlagsauswahl. Dann wird der erste Haltepunkt übersprungen.
 
@@ -184,7 +194,7 @@ Nein. Die Regel verhindert üblicherweise die Aufnahme einer unversionierten Dat
 
 Einschätzung **erfüllt**
 
-[index.html](index.html#L351) · `detailImageWrap`, [showEventDetails](js/views/details.js), [style.css](css/style.css) und [Prüfprotokoll](PRUEFPROTOKOLL.md)
+[index.html](index.html#L359) · `detailImageWrap`, [showEventDetails](js/views/details.js), [style.css](css/style.css) und [Prüfprotokoll](PRUEFPROTOKOLL.md)
 
 ```html
 <div id="detailImageWrap" class="d-none bg-light border-bottom text-center overflow-hidden" style="max-height: 260px;">
@@ -217,18 +227,19 @@ Einschätzung **erfüllt**
 [js/core/search.js](js/core/search.js#L17) · `updateSearchOptions`, [clampRadius](js/views/form.js) und [normalizeStartTime](js/helpers/format.js)
 
 ```js
-function updateSearchOptions({ radius, category, earliestTime }) {
+function updateSearchOptions({ radius, category, eventDate, earliestTime }) {
   appState.radius     = clampRadius(radius);
   appState.category   = category || 'all';
+  appState.eventDate  = eventDate;
   appState.earliestTime = normalizeStartTime(earliestTime);
 }
 ```
 
-Beide Suchwege brauchen dieselben Optionen. Die geschweiften Klammern im Parameter lesen drei Eigenschaften eines einzigen Objekts aus. Die Funktion aktualisiert `appState` und hat keinen ausdrücklichen Rückgabewert.
+Beide Suchwege brauchen dieselben Optionen. Die geschweiften Klammern im Parameter lesen vier Eigenschaften eines einzigen Objekts aus. Die Funktion aktualisiert `appState` und hat keinen ausdrücklichen Rückgabewert.
 
 - **Das muss ich erklären können.** Deklaration, Aufruf, Parameter, Argument und Rückgabewert. `clampRadius` berechnet einen Wert, `updateSearchOptions` verändert den gemeinsamen Zustand.
 - **Vertiefung.** Destrukturierung ist eine Kurzform für wiederholte Zugriffe wie `options.radius`.
-- **Live zeigen.** Setze einen Haltepunkt in `updateSearchOptions`. Suche einmal per Formular und einmal über einen Vorschlag. Vergleiche die drei Parameterwerte.
+- **Live zeigen.** Setze einen Haltepunkt in `updateSearchOptions`. Suche einmal per Formular und einmal über einen Vorschlag. Vergleiche die vier Werte des übergebenen Objekts.
 - **A-Bezug.** A2 verlangt Aufbau und Fachbegriffe einer Funktion. A1 hilft beim Erklären der Objektfelder.
 
 **Was ist der Unterschied zwischen Parameter und Argument?**
@@ -261,6 +272,7 @@ $('#searchForm').on('submit', function (e) {
   }
   $('#locationInput').removeClass('is-invalid');
 
+  if (!document.getElementById('eventDate').reportValidity()) return;
   handleSearchSubmit(query, getSearchOptions());
 });
 ```
@@ -287,7 +299,7 @@ Er existiert schon beim Start und bleibt auch nach einem neuen Suchergebnis best
 
 Einschätzung **erfüllt**
 
-[js/views/details.js](js/views/details.js#L44) · `showEventDetails`, [Detailfelder](index.html#L359) und [updateResultsMeta](js/views/filters.js)
+[js/views/details.js](js/views/details.js#L44) · `showEventDetails`, [Detailfelder](index.html#L367) und [updateResultsMeta](js/views/filters.js)
 
 ```js
 $('#detailDate').text(eventObj.date || '–');
@@ -398,15 +410,16 @@ Nein. 4 bedeutet, dass die Anfrage abgeschlossen ist. Auch ein HTTP-Fehler kann 
 
 Einschätzung **erfüllt**
 
-[js/api/eventfrog.js](js/api/eventfrog.js#L22) · `fetchEventfrog`, [requestLocations](js/api/geoadmin.js), [fetchOpenDataBS](js/api/basel.js) und [fetchTransportConnections](js/api/transport.js)
+[js/api/eventfrog.js](js/api/eventfrog.js#L25) · `fetchEventfrog`, [requestLocations](js/api/geoadmin.js), [fetchOpenDataBS](js/api/basel.js) und [fetchTransportConnections](js/api/transport.js)
 
 ```js
 const query = new URLSearchParams({
-  lat: lat,
-  lng: lng,
+  lat: searchLat,
+  lng: searchLng,
   r: radius,
   perPage: pageSize,
-  from: today
+  // [C9] Bei späteren Terminen beginnen die ersten 100 Treffer am gewählten Tag.
+  from: eventDate || todayInZurich()
 });
 const targetUrl = 'https://api.eventfrog.net/public/v1/events?' + query.toString();
 ```
@@ -433,7 +446,7 @@ Der Browser fragt den Worker an. Dieser kann die Eventfrog-Anfrage serverseitig 
 
 Einschätzung **erfüllt**
 
-[js/core/location.js](js/core/location.js#L19) · `searchLocation`, [showAlert](js/views/status.js), [fetchOpenDataBS](js/api/basel.js) und [renderTransportConnections](js/views/transport.js)
+[js/core/location.js](js/core/location.js#L20) · `searchLocation`, [showAlert](js/views/status.js), [fetchOpenDataBS](js/api/basel.js) und [renderTransportConnections](js/views/transport.js)
 
 ```js
 if (locations.length === 0) {
@@ -465,7 +478,7 @@ Es liegt kein für JavaScript nutzbarer HTTP-Status vor. Das kann an einem Verbi
 
 Einschätzung **erfüllt**
 
-[js/views/cards.js](js/views/cards.js#L169) · `renderEvents`, [showEventDetails](js/views/details.js) und [renderTransportConnections](js/views/transport.js)
+[js/views/cards.js](js/views/cards.js#L166) · `renderEvents`, [showEventDetails](js/views/details.js) und [renderTransportConnections](js/views/transport.js)
 
 ```js
 $container.append($card);
@@ -495,7 +508,7 @@ Bei vielen Treffern soll die letzte Karte nicht mehrere Sekunden warten. Die max
 
 Einschätzung **erfüllt**
 
-[index.html](index.html#L210) · `#searchBtn`, Formular, [renderEvents](js/views/cards.js), [showBookmarkModal](js/views/bookmarks.js) und [style.css](css/style.css)
+[index.html](index.html#L218) · `#searchBtn`, Formular, [renderEvents](js/views/cards.js), [showBookmarkModal](js/views/bookmarks.js) und [style.css](css/style.css)
 
 ```html
 <button id="searchBtn" type="submit" class="btn btn-primary px-4">
@@ -649,7 +662,7 @@ localStorage.setItem(STORAGE_KEY, JSON.stringify(zuSpeichern));
 
 `Object.assign` kopiert die Eigenschaften in ein neues Objekt. Spätere Werte überschreiben die Trefferlisten und das geöffnete Detail in der Kopie. `JSON.stringify` erzeugt den Text für `localStorage.setItem`. Die sichtbaren Treffer bleiben im Arbeitsspeicher.
 
-- **Das muss ich erklären können.** Gespeichert werden unter anderem Suchtext, Koordinaten, Radius, Kategorie, Uhrzeit, Sortierung, Tags und gemerkte IDs. Der Speicher gehört zur Origin. Er kann blockiert oder gelöscht werden. Geheimnisse gehören nicht hinein.
+- **Das muss ich erklären können.** Gespeichert werden unter anderem Suchtext, Koordinaten, Radius, Kategorie, Datum, Uhrzeit, Kartenfilter, Sortierung, Tags und gemerkte IDs. Der Speicher gehört zur Origin. Er kann blockiert oder gelöscht werden. Geheimnisse gehören nicht hinein.
 - **Vertiefung.** Die Kopie ist flach. Verschachtelte Arrays werden zunächst als Referenzen übernommen. Das Serialisieren erzeugt daraus einen unabhängigen Text.
 - **Live zeigen.** Öffne Anwendung → Local Storage → `blbsEventsState`. Merke einen Treffer und sortiere um. Zeige die ID, die Sortierung und die leeren Ergebnislisten.
 - **A-Bezug.** A18 erklärt das JSON-Format. A19 unterscheidet lokalen und sitzungsbezogenen Speicher.
@@ -669,11 +682,11 @@ Er übersteht einen Refresh im selben Tab, endet aber grundsätzlich mit dessen 
 
 Einschätzung **erfüllt**
 
-[js/core/init.js](js/core/init.js#L46) · `initApp`, [loadStateFromStorage](js/core/storage.js), [setFormValues](js/views/form.js) und [onEventsLoaded](js/core/results.js)
+[js/core/init.js](js/core/init.js#L54) · `initApp`, [loadStateFromStorage](js/core/storage.js), [setFormValues](js/views/form.js) und [onEventsLoaded](js/core/results.js)
 
 ```js
 if (appState.lastQuery && appState.searchLat && appState.searchLng) {
-  fetchEventfrog(appState.searchLat, appState.searchLng, appState.radius, appState.category);
+  fetchEventfrog(appState);
 }
 ```
 

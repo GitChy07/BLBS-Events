@@ -8,6 +8,34 @@
 
 import { SMART_TAG_ORDER } from '../core/state.js';
 
+// ================================================================
+// [C5] Gemeinsame Filter für die Suche und die Karte
+// LERNRELEVANZ: HOCH
+// filter erstellt ein neues Array. Jeder aktive Filter muss passen.
+// Ein frühes return false schliesst nur das gerade geprüfte Event aus.
+// ================================================================
+export function filterEventsByOptions(events, { category, eventDate, earliestTime }) {
+  return events.filter(function (event) {
+    if (category && category !== 'all' && event.category !== category) return false;
+
+    if (eventDate) {
+      // Basel-Stadt liefert einzelne Veranstaltungstage, auch mit Pausen.
+      if (event.scheduledDays) {
+        if (!event.scheduledDays.includes(eventDate)) return false;
+      } else {
+        // Bei einem durchgehenden Event zählen auch Tage zwischen Start und Ende.
+        const lastDay = event.endDate || event.startDate;
+        if (!event.startDate || eventDate < event.startDate || eventDate > lastDay) return false;
+      }
+    }
+
+    // HH:MM ist direkt vergleichbar. Ohne bekannte Startzeit kann ein Event
+    // eine vorgegebene Mindestzeit nicht nachweislich erfüllen.
+    if (earliestTime && (!event.startTime || event.startTime < earliestTime)) return false;
+    return true;
+  });
+}
+
 /**
  * Zählt alle eindeutigen Tags über alle aktuell geladenen Basis-Events.
  *

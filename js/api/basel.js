@@ -8,15 +8,21 @@
 
 import { onEventsLoaded } from '../core/results.js';
 import { normalizeBaselEvents } from '../helpers/basel.js';
+import { filterEventsByOptions } from '../extras/filters.js';
 import { todayInZurich } from '../helpers/format.js';
 import { loadRemainingEventPages } from '../helpers/pagination.js';
 import { showLoading, showAlert } from '../views/status.js';
 
-export function fetchOpenDataBS(searchLat, searchLng, radius, category, regionalDone) {
+export function fetchOpenDataBS(search, regionalDone) {
+  const { searchLat, searchLng, radius, eventDate } = search;
+  // [C9] Einzelner Veranstaltungstag für die Suche, sonst alle Tage ab heute.
+  const dateFilter = eventDate
+    ? "tag_datum = date'" + eventDate + "'"
+    : "tag_datum >= date'" + todayInZurich() + "'";
   const url = 'https://data.bs.ch/api/explore/v2.1/catalog/datasets/100074/records';
   const params = {
     limit: 100,
-    where: "tag_datum >= date'" + todayInZurich() + "' AND geo_point_2d IS NOT NULL",
+    where: dateFilter + " AND geo_point_2d IS NOT NULL",
     order_by: 'tag_datum, termin_key'
   };
 
@@ -49,19 +55,20 @@ export function fetchOpenDataBS(searchLat, searchLng, radius, category, regional
         incomplete = batch.incomplete;
       }
 
-      const events = normalizeBaselEvents(rohdaten, searchLat, searchLng, radius, category, forMap);
+      const events = normalizeBaselEvents(rohdaten, searchLat, searchLng, radius, forMap);
       if (forMap) {
         regionalDone({ events: events, source: 'Open Data Basel-Stadt', failed: incomplete });
         return;
       }
 
+      const matches = filterEventsByOptions(events, search);
       // [C11] Keine Daten und keine passenden Daten sind zwei verschiedene Fälle.
       if (rohdaten.length === 0) {
         showAlert('Keine Events mit Standort in Open Data Basel-Stadt gefunden.', 'warning');
-      } else if (events.length === 0) {
-        showAlert('Keine Events im Umkreis von ' + radius + ' km in BS gefunden. Bitte Radius oder Kategorie anpassen.', 'warning');
+      } else if (matches.length === 0) {
+        showAlert('Keine Events im Umkreis von ' + radius + ' km in BS gefunden. Bitte Radius, Kategorie, Datum oder Uhrzeit anpassen.', 'warning');
       } else {
-        onEventsLoaded(events, 'opendata-bs');
+        onEventsLoaded(matches, 'opendata-bs');
       }
     },
     error: function (xhr, status) {

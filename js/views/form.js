@@ -40,6 +40,7 @@ export function getSearchOptions() {
   return {
     radius: getRadius(),
     category: $('#categorySelect').val(),
+    eventDate: $('#eventDate').val(),
     earliestTime: $('#earliestTime').val()
   };
 }
@@ -47,13 +48,14 @@ export function getSearchOptions() {
 /**
  * Befüllt die Such- & Sortier-Steuerelemente (z. B. nach State-Restore).
  *
- * @param {{query?: string, radius?: number, category?: string, earliestTime?: string, sortBy?: string}} opts
+ * @param {{query?: string, radius?: number, category?: string, eventDate?: string, earliestTime?: string, sortBy?: string}} opts
  */
 export function setFormValues(opts) {
   if (!opts) return;
   if (opts.query)    $('#locationInput').val(opts.query);
   if (opts.radius)   setRadius(opts.radius);
   if (opts.category) $('#categorySelect').val(opts.category);
+  $('#eventDate').val(opts.eventDate || '');
   if (typeof opts.earliestTime === 'string') $('#earliestTime').val(opts.earliestTime);
   if (opts.sortBy)   setSortValue(opts.sortBy);
 }

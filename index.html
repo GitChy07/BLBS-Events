@@ -121,13 +121,13 @@
           </h2>
         </div>
         <div class="card-body">
-          <!-- [C6] [C13] [C15] submit verbindet Enter und Klick. col-12 belegt die ganze Zeile, col-lg-4 ab lg ein Drittel. -->
+          <!-- [C6] [C13] [C15] submit verbindet Enter und Klick. col-12 belegt die ganze Zeile, col-md-8 ab md zwei Drittel. -->
           <form id="searchForm" novalidate>
             <div class="row g-3 align-items-start">
 
               <!-- [EXTRA] [C7] [C8] Das Vorschlagsfeld bleibt leer und verborgen, bis passende Orte eintreffen. -->
               <!-- Ortseingabe mit Live-Autocomplete -->
-              <div class="col-12 col-lg-4">
+              <div class="col-12 col-md-8 col-xl-3">
                 <label for="locationInput" class="form-label fw-semibold">
                   <i class="bi bi-geo-alt me-1"></i>Ort (BL / BS)
                 </label>
@@ -156,7 +156,7 @@
               </div>
 
               <!-- Radius-Steuerung -->
-              <div class="col-6 col-md-4 col-lg-2">
+              <div class="col-5 col-md-4 col-xl-2">
                 <label for="radiusInput" class="form-label fw-semibold">
                   <i class="bi bi-circle me-1"></i>Umkreis
                 </label>
@@ -185,7 +185,7 @@
               </div>
 
               <!-- Kategorie-Filter -->
-              <div class="col-6 col-md-4 col-lg-3">
+              <div class="col-7 col-md-4 col-xl-3">
                 <label for="categorySelect" class="form-label fw-semibold">
                   <i class="bi bi-tag me-1"></i>Kategorie
                 </label>
@@ -197,16 +197,24 @@
                 </select>
               </div>
 
-              <div class="col-12 col-md-4 col-lg-3">
+              <!-- [C6] [C13] [C15] Leere Felder lassen Datum und Startzeit offen. -->
+              <div class="col-6 col-md-4 col-xl-2">
+                <label for="eventDate" class="form-label fw-semibold">
+                  <i class="bi bi-calendar3 me-1" aria-hidden="true"></i>Datum
+                </label>
+                <input type="date" id="eventDate" class="form-control">
+              </div>
+
+              <div class="col-6 col-md-4 col-xl-2">
                 <label for="earliestTime" class="form-label fw-semibold">
                   <i class="bi bi-clock me-1" aria-hidden="true"></i>Uhrzeit ab
-                  <span class="small fw-normal text-body-secondary">(optional)</span>
                 </label>
                 <input type="time" id="earliestTime" class="form-control">
               </div>
 
               <!-- Suchen-Button -->
-              <div class="col-12 d-flex justify-content-end">
+              <div class="col-12 d-flex flex-wrap gap-2 align-items-center justify-content-between">
+                <small class="text-body-secondary">Datum und Uhrzeit sind optional.</small>
                 <button id="searchBtn" type="submit" class="btn btn-primary px-4">
                   <i class="bi bi-search me-2"></i>Suchen
                 </button>
@@ -437,13 +445,42 @@
           <i class="bi bi-arrows-fullscreen me-1" aria-hidden="true"></i>Übersicht
         </button>
       </div>
+      <!-- [EXTRA] [C6] [C7] [C13] [C15] Die Karte filtert ihre eigenen Daten sofort. -->
+      <div class="card-body border-bottom">
+        <div id="mapFilters" class="row g-3 align-items-end" role="group" aria-label="Events auf der Karte filtern">
+          <div class="col-12 col-md-4">
+            <label for="mapCategory" class="form-label fw-semibold">
+              <i class="bi bi-tag me-1" aria-hidden="true"></i>Kategorie
+            </label>
+            <!-- Die Optionen stammen aus dem Kategorie-Feld der Eventsuche. -->
+            <select id="mapCategory" class="form-select"></select>
+          </div>
+          <div class="col-6 col-md-4 col-lg-3">
+            <label for="mapDate" class="form-label fw-semibold">
+              <i class="bi bi-calendar3 me-1" aria-hidden="true"></i>Datum
+            </label>
+            <input type="date" id="mapDate" class="form-control">
+          </div>
+          <div class="col-6 col-md-4 col-lg-2">
+            <label for="mapEarliestTime" class="form-label fw-semibold">
+              <i class="bi bi-clock me-1" aria-hidden="true"></i>Uhrzeit ab
+            </label>
+            <input type="time" id="mapEarliestTime" class="form-control">
+          </div>
+          <div class="col-12 col-lg-3 d-grid">
+            <button type="button" id="resetMapFilters" class="btn btn-outline-secondary">
+              <i class="bi bi-arrow-counterclockwise me-1" aria-hidden="true"></i>Filter zurücksetzen
+            </button>
+          </div>
+        </div>
+        <p id="mapEventCount" class="small text-body-secondary mt-3 mb-0" role="status">Events für Basel-Landschaft und Basel-Stadt werden geladen …</p>
+      </div>
       <div id="mapStatus" class="alert alert-info rounded-0 border-0 mb-0" role="status">
         Karte wird geladen …
       </div>
       <div id="eventMap" role="region" aria-label="Interaktive Karte von Basel-Landschaft und Basel-Stadt"
         aria-describedby="mapCoordinates"></div>
       <div class="card-footer">
-        <p id="mapEventCount" class="small mb-1" role="status">Events für Basel-Landschaft und Basel-Stadt werden geladen …</p>
         <output id="mapCoordinates" class="small text-body-secondary">Punkt antippen oder anklicken, um Koordinaten anzuzeigen.</output>
       </div>
     </div>
