@@ -6,21 +6,21 @@
 // eine Closure.
 // ================================================================
 
-import { getI18n } from '../helpers/format.js';
+import { readTranslatedText } from '../helpers/format.js';
 
 /**
  * Extrahiert mehrsprachige Event-Tags aus Eventfrog-Feldern
  * (categories, rubrics, tags, genre, category, rubric).
  *
- * @param {Object} evt
+ * @param {Object} record
  * @returns {Array<string>}
  */
-export function extractEventfrogTags(evt) {
+export function extractEventfrogTags(record) {
   const tags = [];
-  const quellen = [evt.categories, evt.rubrics, evt.tags, evt.genre, evt.category, evt.rubric];
+  const fields = [record.categories, record.rubrics, record.tags, record.genre, record.category, record.rubric];
 
-  function addTagText(txt) {
-    const clean = String(txt || '').trim();
+  function addTagText(text) {
+    const clean = String(text || '').trim();
     if (clean && clean.length <= 40) {
       tags.push(clean);
     }
@@ -42,15 +42,15 @@ export function extractEventfrogTags(evt) {
         entry.en ||
         (entry.name && (entry.name.de || entry.name.en || entry.name)) ||
         (entry.title && (entry.title.de || entry.title.en || entry.title)) ||
-        getI18n(entry.label) ||
-        getI18n(entry);
+        readTranslatedText(entry.label) ||
+        readTranslatedText(entry);
       if (typeof resolved === 'string') {
         addTagText(resolved);
       }
     }
   }
 
-  quellen.forEach(resolveEntry);
+  fields.forEach(resolveEntry);
   return tags;
 }
 
@@ -111,7 +111,7 @@ export function buildUnifiedTags(baseTags, meta) {
   return result;
 }
 
-export function mappeKategorie(kategorie) {
+export function guessCategory(kategorie) {
   const k = String(kategorie || '').toLowerCase();
   if (/markt|dorf|fest|messe|weihnacht|herbstmesse|fasnacht|chilbi|flohmarkt/i.test(k)) return 'markets';
   if (/konzert|musik|party|club|dj|unterhaltung|session|festival|openair|gig|show/i.test(k)) return 'concerts';

@@ -6,7 +6,7 @@
 // gespeicherte Detailansicht nach dem Schliessen des Dialogs.
 // ================================================================
 
-import { esc } from './content.js';
+import { escapeHtml } from './content.js';
 import { todayInZurich } from '../helpers/format.js';
 
 /**
@@ -26,11 +26,11 @@ export function updateBookmarkBadge(count) {
 /**
  * Aktualisiert den Merken-Button in der Detail-Sektion.
  *
- * @param {boolean} istGemerkt
+ * @param {boolean} isBookmarked
  */
-export function updateBookmarkButton(istGemerkt) {
-  $('#bookmarkEventBtn').attr('aria-label', istGemerkt ? 'Von Merkliste entfernen' : 'Event zur Merkliste hinzufügen');
-  if (istGemerkt) {
+export function updateBookmarkButton(isBookmarked) {
+  $('#bookmarkEventBtn').attr('aria-label', isBookmarked ? 'Von Merkliste entfernen' : 'Event zur Merkliste hinzufügen');
+  if (isBookmarked) {
     $('#bookmarkIcon').removeClass('bi-bookmark').addClass('bi-bookmark-fill');
     $('#bookmarkBtnLabel').text('Gemerkt');
     $('#bookmarkEventBtn').removeClass('btn-outline-light').addClass('btn-light');
@@ -45,13 +45,13 @@ export function updateBookmarkButton(istGemerkt) {
  * Aktualisiert das Merken-Icon auf einer einzelnen Card ohne komplettes Neurendern.
  *
  * @param {number} cardIndex
- * @param {boolean} istGemerkt
+ * @param {boolean} isBookmarked
  */
-export function updateCardBookmarkState(cardIndex, istGemerkt) {
+export function updateCardBookmarkState(cardIndex, isBookmarked) {
   const $btn  = $('#eventsContainer .bookmark-card-btn[data-event-index="' + cardIndex + '"]');
   const $icon = $btn.find('i');
-  $icon.toggleClass('bi-bookmark', !istGemerkt).toggleClass('bi-bookmark-fill', istGemerkt);
-  $btn.attr('title', istGemerkt ? 'Von Merkliste entfernen' : 'Zur Merkliste hinzufügen');
+  $icon.toggleClass('bi-bookmark', !isBookmarked).toggleClass('bi-bookmark-fill', isBookmarked);
+  $btn.attr('title', isBookmarked ? 'Von Merkliste entfernen' : 'Zur Merkliste hinzufügen');
 }
 
 function getEventStatus(item, today, time) {
@@ -80,15 +80,15 @@ function renderBookmarkList(items, pendingIds) {
     Bevorstehend: 'primary', Aktuell: 'success', Abgelaufen: 'secondary', Abgesagt: 'danger'
   };
   const rows = items.map(function (item) {
-    const id = esc(item.id);
+    const id = escapeHtml(item.id);
     let summary;
     if (item.title) {
       const status = getEventStatus(item, today, time);
       summary = '<button type="button" class="open-bookmark-btn btn btn-link text-start text-decoration-none text-break p-0" data-id="' + id + '">' +
-        '<strong class="d-block">' + esc(item.title) + '</strong>' +
+        '<strong class="d-block">' + escapeHtml(item.title) + '</strong>' +
         '<span class="d-block small text-body-secondary"><i class="bi bi-calendar3 me-1" aria-hidden="true"></i>' +
-          esc(item.date && item.date !== '–' ? item.date : 'Datum unbekannt') + '</span>' +
-        '<span class="badge text-bg-' + (colors[status] || 'secondary') + '">' + esc(status) + '</span>' +
+          escapeHtml(item.date && item.date !== '–' ? item.date : 'Datum unbekannt') + '</span>' +
+        '<span class="badge text-bg-' + (colors[status] || 'secondary') + '">' + escapeHtml(status) + '</span>' +
         '</button>';
     } else {
       const message = pendingIds.has(item.id) ? 'Eventdaten werden geladen …' : 'Eventdaten nicht verfügbar';
@@ -97,7 +97,7 @@ function renderBookmarkList(items, pendingIds) {
     }
     return '<li class="list-group-item d-flex justify-content-between align-items-center gap-3">' + summary +
       '<button type="button" class="btn btn-sm btn-outline-danger flex-shrink-0 remove-bookmark-btn" ' +
-        'data-id="' + id + '" aria-label="' + esc((item.title || 'Event #' + item.id) + ' von Merkliste entfernen') + '" ' +
+        'data-id="' + id + '" aria-label="' + escapeHtml((item.title || 'Event #' + item.id) + ' von Merkliste entfernen') + '" ' +
         'title="Von Merkliste entfernen"><i class="bi bi-trash3" aria-hidden="true"></i></button></li>';
   });
   return '<ul class="list-group list-group-flush">' + rows.join('') + '</ul>';

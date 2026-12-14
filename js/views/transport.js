@@ -6,7 +6,7 @@
 // Daten sichtbar.
 // ================================================================
 
-import { esc } from './content.js';
+import { escapeHtml } from './content.js';
 
 /**
  * Steuert den ÖV-Ladespinner in der Detailansicht.
@@ -46,15 +46,15 @@ export function renderTransportConnections(fromLocation, toLocation, rows) {
   if (!rows || rows.length === 0) {
     renderTransportMessage(
       '<i class="bi bi-info-circle me-1"></i>' +
-      'Keine ÖV-Verbindungen von «' + esc(fromLocation) + '» nach «' + esc(toLocation) + '» gefunden.'
+      'Keine ÖV-Verbindungen von «' + escapeHtml(fromLocation) + '» nach «' + escapeHtml(toLocation) + '» gefunden.'
     );
     return;
   }
 
   let html =
     '<p class="small text-muted mb-2">' +
-    '<i class="bi bi-geo-alt me-1"></i>' + esc(fromLocation) +
-    ' <i class="bi bi-arrow-right mx-1"></i> ' + esc(toLocation) +
+    '<i class="bi bi-geo-alt me-1"></i>' + escapeHtml(fromLocation) +
+    ' <i class="bi bi-arrow-right mx-1"></i> ' + escapeHtml(toLocation) +
     '</p>' +
     '<table class="table table-sm table-hover table-striped align-middle mb-0" ' +
     'aria-label="ÖV-Verbindungen">' +
@@ -72,11 +72,11 @@ export function renderTransportConnections(fromLocation, toLocation, rows) {
   rows.forEach(function (row) {
     html +=
       '<tr>' +
-        '<td><strong>' + esc(row.abfahrt) + '</strong></td>' +
-        '<td>' + esc(row.ankunft) + '</td>' +
-        '<td>' + esc(row.dauer) + '</td>' +
-        '<td class="text-center">' + esc(row.umstiege) + '</td>' +
-        '<td class="text-center">' + esc(row.gleis) + '</td>' +
+        '<td><strong>' + escapeHtml(row.abfahrt) + '</strong></td>' +
+        '<td>' + escapeHtml(row.ankunft) + '</td>' +
+        '<td>' + escapeHtml(row.dauer) + '</td>' +
+        '<td class="text-center">' + escapeHtml(row.umstiege) + '</td>' +
+        '<td class="text-center">' + escapeHtml(row.gleis) + '</td>' +
       '</tr>';
   });
 

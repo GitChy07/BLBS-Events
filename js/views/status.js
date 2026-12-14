@@ -12,10 +12,10 @@ let alertTimeoutId = null;
 /**
  * Steuert den globalen Lade-Spinner.
  *
- * @param {boolean} laedt
+ * @param {boolean} isLoading
  */
-export function showLoading(laedt) {
-  if (laedt) {
+export function showLoading(isLoading) {
+  if (isLoading) {
     $('#loadingSpinner').stop(true, true).removeClass('d-none').hide().fadeIn(200);
   } else {
     $('#loadingSpinner').fadeOut(200, function () {
@@ -27,11 +27,11 @@ export function showLoading(laedt) {
 /**
  * Zeigt eine Bootstrap-Alert-Box mit automatischem Ausblenden nach 8 Sekunden.
  *
- * @param {string} meldung
- * @param {string} [typ='warning']
+ * @param {string} message
+ * @param {string} [type='warning']
  */
-export function showAlert(meldung, typ) {
-  typ = typ || 'warning';
+export function showAlert(message, type) {
+  type = type || 'warning';
   if (alertTimeoutId) {
     clearTimeout(alertTimeoutId);
     alertTimeoutId = null;
@@ -41,9 +41,9 @@ export function showAlert(meldung, typ) {
     // [C12] Frühere Animation beenden, damit sie die neue Meldung nicht ausblendet.
     .stop(true, true)
     .removeClass()
-    .addClass('alert alert-' + typ + ' alert-dismissible mt-4')
+    .addClass('alert alert-' + type + ' alert-dismissible mt-4')
     .html(
-      meldung +
+      message +
       '<button type="button" class="btn-close" id="closeAlertBtn" aria-label="Schliessen"></button>'
     )
     .removeClass('d-none')
@@ -91,13 +91,13 @@ export function showResultsView(hasResults) {
 /**
  * Zeigt das Datenquellen-Badge im Ergebnis-Header.
  *
- * @param {'eventfrog'|'opendata-bs'} quelle
+ * @param {'eventfrog'|'opendata-bs'} source
  */
-export function updateDatasourceBadge(quelle) {
+export function updateDatasourceBadge(source) {
   $('#datasourceBadge').remove();
 
   let badgeHtml = '';
-  if (quelle === 'eventfrog') {
+  if (source === 'eventfrog') {
     badgeHtml =
       '<span id="datasourceBadge" class="badge bg-success ms-1 align-middle" ' +
       'title="Daten werden live über die offizielle Eventfrog Public API (via Cloudflare Worker) bezogen">' +

@@ -7,43 +7,43 @@
 // ================================================================
 
 import { isInsideBlBsBbox, calculateDistance } from '../extras/distance.js';
-import { buildUnifiedTags, mappeKategorie } from '../extras/tags.js';
+import { buildUnifiedTags, guessCategory } from '../extras/tags.js';
 import {
   enforceHttpsUrl,
   parseTimestampMs,
   readEventDate,
   readEventStartTime,
-  formatDatum
+  formatDate
 } from './format.js';
 import { parseNumericPrice } from './prices.js';
 
-export function normalizeBaselEvents(rohdaten, searchLat, searchLng, radius, mode) {
-  const gemappt = [];
+export function normalizeBaselEvents(records, searchLat, searchLng, radius, mode) {
+  const events = [];
 
-  rohdaten.forEach(function (eintrag, i) {
+  records.forEach(function (record, i) {
     let eventLat = null;
     let eventLng = null;
 
-    if (eintrag.geo_point_2d && typeof eintrag.geo_point_2d === 'object') {
-      eventLat = parseFloat(eintrag.geo_point_2d.lat);
-      eventLng = parseFloat(eintrag.geo_point_2d.lon);
-    } else if (eintrag.geocoordinates && typeof eintrag.geocoordinates === 'object') {
-      eventLat = parseFloat(eintrag.geocoordinates.lat);
-      eventLng = parseFloat(eintrag.geocoordinates.lon);
-    } else if (eintrag.latitude && eintrag.longitude) {
-      eventLat = parseFloat(eintrag.latitude);
-      eventLng = parseFloat(eintrag.longitude);
+    if (record.geo_point_2d && typeof record.geo_point_2d === 'object') {
+      eventLat = parseFloat(record.geo_point_2d.lat);
+      eventLng = parseFloat(record.geo_point_2d.lon);
+    } else if (record.geocoordinates && typeof record.geocoordinates === 'object') {
+      eventLat = parseFloat(record.geocoordinates.lat);
+      eventLng = parseFloat(record.geocoordinates.lon);
+    } else if (record.latitude && record.longitude) {
+      eventLat = parseFloat(record.latitude);
+      eventLng = parseFloat(record.longitude);
     }
 
     const hasOwnCoords = Boolean(eventLat && eventLng) && Number.isFinite(eventLat) && Number.isFinite(eventLng);
     if (!hasOwnCoords && mode !== 'bookmarks') return;
 
     const titel = (
-      eintrag.name ||
-      eintrag.titel ||
-      eintrag.title ||
-      eintrag.bezeichnung ||
-      eintrag.veranstaltung_name ||
+      record.name ||
+      record.titel ||
+      record.title ||
+      record.bezeichnung ||
+      record.veranstaltung_name ||
       ''
     ).trim();
 
@@ -51,120 +51,120 @@ export function normalizeBaselEvents(rohdaten, searchLat, searchLng, radius, mod
       return;
     }
 
-    const rawBegin = eintrag.datum_von ||
-                     eintrag.tag_datum ||
-                     eintrag.datum ||
-                     eintrag.beginn ||
-                     eintrag.datum_start ||
-                     eintrag.start_datum ||
+    const rawBegin = record.datum_von ||
+                     record.tag_datum ||
+                     record.datum ||
+                     record.beginn ||
+                     record.datum_start ||
+                     record.start_datum ||
                      '';
-    const rawEnd = eintrag.datum_bis || '';
+    const rawEnd = record.datum_bis || '';
 
-    let datumText = '–';
-    if (eintrag.datum_von && eintrag.datum_bis && eintrag.datum_von !== eintrag.datum_bis) {
-      datumText = formatDatum(eintrag.datum_von) + ' bis ' + formatDatum(eintrag.datum_bis);
+    let dateText = '–';
+    if (record.datum_von && record.datum_bis && record.datum_von !== record.datum_bis) {
+      dateText = formatDate(record.datum_von) + ' bis ' + formatDate(record.datum_bis);
     } else {
-      datumText = formatDatum(rawBegin);
+      dateText = formatDate(rawBegin);
     }
 
     const beginTimestamp = parseTimestampMs(rawBegin);
     const endTimestamp   = parseTimestampMs(rawEnd);
 
-    let strasse = (eintrag.strasse_name_kanton || eintrag.strasse || '').trim();
-    if (eintrag.eingang_hausnummer) {
-      strasse += ' ' + String(eintrag.eingang_hausnummer).trim();
+    let strasse = (record.strasse_name_kanton || record.strasse || '').trim();
+    if (record.eingang_hausnummer) {
+      strasse += ' ' + String(record.eingang_hausnummer).trim();
     }
 
-    let ortText = eintrag.ort || eintrag.veranstaltungsort || '';
-    if (!ortText && strasse) {
-      ortText = strasse + (eintrag.wohnviertel_name ? ' (' + eintrag.wohnviertel_name + ')' : ', Basel');
-    } else if (!ortText) {
-      ortText = eintrag.gemeinde_name ? eintrag.gemeinde_name : 'Basel-Stadt';
+    let address = record.ort || record.veranstaltungsort || '';
+    if (!address && strasse) {
+      address = strasse + (record.wohnviertel_name ? ' (' + record.wohnviertel_name + ')' : ', Basel');
+    } else if (!address) {
+      address = record.gemeinde_name ? record.gemeinde_name : 'Basel-Stadt';
     }
 
-    const ortName = eintrag.ort || strasse || eintrag.gemeinde_name || 'Basel';
+    const placeName = record.ort || strasse || record.gemeinde_name || 'Basel';
 
-    const rawKat = (
-      eintrag.kategorie_name ||
-      eintrag.kategorie_beschreibung ||
-      eintrag.kategorie ||
-      eintrag.category ||
-      eintrag.veranstaltungsart ||
-      eintrag.bemerkung ||
+    const categoryText = (
+      record.kategorie_name ||
+      record.kategorie_beschreibung ||
+      record.kategorie ||
+      record.category ||
+      record.veranstaltungsart ||
+      record.bemerkung ||
       ''
     );
-    const kategorieMapped = mappeKategorie(rawKat + ' ' + titel);
+    const category = guessCategory(categoryText + ' ' + titel);
 
     const beschreibung = (
-      eintrag.beschreibung ||
-      eintrag.description ||
-      eintrag.kategorie_beschreibung ||
-      eintrag.veranstaltung_bemerkung ||
-      eintrag.info_text_html ||
-      eintrag.bemerkung ||
+      record.beschreibung ||
+      record.description ||
+      record.kategorie_beschreibung ||
+      record.veranstaltung_bemerkung ||
+      record.info_text_html ||
+      record.bemerkung ||
       'Öffentliche Veranstaltung im Kanton Basel-Stadt.'
     ).trim();
 
-    const bildUrl = enforceHttpsUrl(
-      eintrag.bild_url || eintrag.image_url || eintrag.bild || eintrag.image || ''
+    const imageUrl = enforceHttpsUrl(
+      record.bild_url || record.image_url || record.bild || record.image || ''
     );
 
-    const id = eintrag.termin_key ||
-               eintrag.veranstaltung_key ||
-               eintrag.code ||
-               eintrag.id ||
+    const id = record.termin_key ||
+               record.veranstaltung_key ||
+               record.code ||
+               record.id ||
                ('bs-' + i);
 
     const hasSearchLocation = Number.isFinite(searchLat) && Number.isFinite(searchLng);
-    const distanz      = hasOwnCoords && hasSearchLocation ? calculateDistance(searchLat, searchLng, eventLat, eventLng) : null;
-    const preisText    = eintrag.eintrittspreise || eintrag.eintrittspreis || 'k. A.';
-    const priceNumeric = parseNumericPrice(preisText, false);
+    const distanceKm      = hasOwnCoords && hasSearchLocation ? calculateDistance(searchLat, searchLng, eventLat, eventLng) : null;
+    const price    = record.eintrittspreise || record.eintrittspreis || 'k. A.';
+    const priceNumeric = parseNumericPrice(price, false);
 
     const baseTags = [];
-    if (eintrag.kategorie_name) baseTags.push(String(eintrag.kategorie_name).trim());
-    if (eintrag.veranstaltungsart) baseTags.push(String(eintrag.veranstaltungsart).trim());
+    if (record.kategorie_name) baseTags.push(String(record.kategorie_name).trim());
+    if (record.veranstaltungsart) baseTags.push(String(record.veranstaltungsart).trim());
 
     const tags = buildUnifiedTags(baseTags, {
       beginTimestamp: beginTimestamp,
       endTimestamp:   endTimestamp,
       priceNumeric:   priceNumeric,
-      priceText:      preisText
+      priceText:      price
     });
 
-    gemappt.push({
+    events.push({
       id:              id,
       title:           titel,
-      date:            datumText,
+      date:            dateText,
       beginTimestamp:  beginTimestamp,
-      scheduledDays: eintrag.tag_datum ? [readEventDate(eintrag.tag_datum)] : null,
+      scheduledDays: record.tag_datum ? [readEventDate(record.tag_datum)] : null,
       startDate: readEventDate(rawBegin),
       endDate: readEventDate(rawEnd),
       startTime:       readEventStartTime(rawBegin, beginTimestamp),
       endTime:         readEventStartTime(rawEnd, endTimestamp),
-      location:        ortText,
-      locationName:    ortName,
-      venueName:       ortName || ortText,
-      transportTarget: [strasse, 'Basel'].filter(Boolean).join(', ') || ortName,
+      location:        address,
+      locationName:    placeName,
+      venueName:       placeName || address,
+      transportTarget: [strasse, 'Basel'].filter(Boolean).join(', ') || placeName,
       lat:             eventLat,
       lng:             eventLng,
       hasOwnCoords:    hasOwnCoords,
-      category:        kategorieMapped,
+      category:        category,
       tags:            tags,
-      price:           preisText,
+      price:           price,
       priceNumeric:    priceNumeric,
-      minAge:          eintrag.mindestalter || null,
+      minAge:          record.mindestalter || null,
       description:     beschreibung,
-      imageUrl:        bildUrl,
-      distance:        distanz,
-      distanceKm:      distanz
+      imageUrl:        imageUrl,
+      distance:        distanceKm,
+      distanceKm:      distanceKm
     });
   });
 
-  if (mode === 'bookmarks') return gemappt;
+  if (mode === 'bookmarks') return events;
   // Ein mehrtägiger Anlass kann pro Tag eine eigene Zeile haben.
   // Die Karte zeigt ihn einmal und behält alle Termine für den Datumsfilter.
   const uniqueEvents = new Map();
-  for (const event of gemappt) {
+  for (const event of events) {
     let key = event.title + '|' + event.location;
     if (mode === 'map') key += '|' + event.beginTimestamp;
     key = key.toLowerCase().trim();

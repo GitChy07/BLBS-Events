@@ -1,87 +1,46 @@
-// ================================================================
-// [C9] [C10] [C11] [C14] Open Data Basel-Stadt
-// LERNRELEVANZ: HOCH
-// Die Liste wechselt bei Ausfall oder fehlenden Eventfrog-Treffern
-// hierher. Die Karte fragt beide Quellen von Anfang an ab.
-// Nur Termine mit Koordinaten erlauben eine Distanzberechnung.
-// ================================================================
-
-import { onEventsLoaded } from '../core/results.js';
+// [C9] [C10] [C14] Anfrage für Open Data Basel-Stadt.
+// tag_datum ist der konkrete Veranstaltungstag im Datensatz.
 import { normalizeBaselEvents } from '../helpers/basel.js';
-import { filterEventsByOptions } from '../extras/filters.js';
 import { todayInZurich } from '../helpers/format.js';
 import { loadRemainingEventPages } from '../helpers/pagination.js';
-import { showLoading, showAlert } from '../views/status.js';
 
-export const BASEL_EVENTS_URL = 'https://data.bs.ch/api/explore/v2.1/catalog/datasets/100074/records';
+const EVENTS_URL = 'https://data.bs.ch/api/explore/v2.1/catalog/datasets/100074/records';
 
-export function fetchOpenDataBS(search, regionalDone) {
+export async function loadBaselEvents(search, forMap = false) {
   const { searchLat, searchLng, radius, eventDate } = search;
-  // [C9] Einzelner Veranstaltungstag für die Suche, sonst alle Tage ab heute.
   const dateFilter = eventDate
     ? "tag_datum = date'" + eventDate + "'"
     : "tag_datum >= date'" + todayInZurich() + "'";
-  const url = BASEL_EVENTS_URL;
   const params = {
     limit: 100,
-    where: dateFilter + " AND geo_point_2d IS NOT NULL",
+    where: dateFilter + ' AND geo_point_2d IS NOT NULL',
     order_by: 'tag_datum, termin_key'
   };
 
-  // Der optionale Callback gibt die Ergebnisse an die Karte zurück.
-  const forMap = typeof regionalDone === 'function';
-  if (!forMap) showLoading(true);
+  const firstPage = await requestBasel(params);
+  const pages = forMap
+    ? await loadRemainingEventPages(firstPage, 'results', 'total_count',
+      page => requestBasel({ ...params, offset: (page - 1) * params.limit }))
+    : { items: firstPage?.results || [], incomplete: false };
 
-  $.ajax({
-    url: url,
-    method: 'GET',
-    dataType: 'json',
-    timeout: 15000,
-    data: params,
-    success: async function (antwort) {
-      let rohdaten = antwort?.results || [];
-      let incomplete = false;
+  return {
+    events: normalizeBaselEvents(pages.items, searchLat, searchLng, radius, forMap ? 'map' : 'list'),
+    hasRecords: pages.items.length > 0,
+    incomplete: pages.incomplete
+  };
+}
 
-      // [EXTRA] Bei weiteren Seiten überspringt offset bereits gelesene Zeilen.
-      if (forMap) {
-        const batch = await loadRemainingEventPages(antwort, 'results', 'total_count', function (page) {
-          const offset = (page - 1) * params.limit;
-          return $.ajax({
-            url: url,
-            dataType: 'json',
-            timeout: 15000,
-            data: { ...params, offset }
-          });
-        });
-        rohdaten = batch.items;
-        incomplete = batch.incomplete;
-      }
+export async function loadBaselEventsById(ids) {
+  const where = ids.length === 1 ? 'termin_key = ' + ids[0] : 'termin_key in (' + ids.join(',') + ')';
+  const params = { where, limit: 100, order_by: 'termin_key, tag_datum' };
+  const loadPage = page => requestBasel({ ...params, offset: (page - 1) * params.limit }, 10000);
 
-      const events = normalizeBaselEvents(rohdaten, searchLat, searchLng, radius, forMap ? 'map' : 'list');
-      if (forMap) {
-        regionalDone({ events: events, source: 'Open Data Basel-Stadt', failed: incomplete });
-        return;
-      }
+  // Basel-Stadt kann für denselben Termin mehrere Datensätze liefern.
+  const firstPage = await loadPage(1);
+  const { items } = await loadRemainingEventPages(firstPage, 'results', 'total_count', loadPage);
+  return normalizeBaselEvents(items, null, null, 0, 'bookmarks');
+}
 
-      const matches = filterEventsByOptions(events, search);
-      // [C11] Keine Daten und keine passenden Daten sind zwei verschiedene Fälle.
-      if (rohdaten.length === 0) {
-        showAlert('Keine Events mit Standort in Open Data Basel-Stadt gefunden.', 'warning');
-      } else if (matches.length === 0) {
-        showAlert('Keine Events im Umkreis von ' + radius + ' km in BS gefunden. Bitte Radius, Kategorie, Datum oder Uhrzeit anpassen.', 'warning');
-      } else {
-        onEventsLoaded(matches, 'opendata-bs');
-      }
-    },
-    error: function (xhr, status) {
-      if (forMap) {
-        regionalDone({ events: [], source: 'Open Data Basel-Stadt', failed: true });
-        return;
-      }
-      showAlert('Events konnten nicht geladen werden (' + (xhr.status || status) + '). Bitte Internetverbindung prüfen.', 'danger');
-    },
-    complete: function () {
-      if (!forMap) showLoading(false);
-    }
-  });
+function requestBasel(data, timeout = 15000) {
+  return $.ajax({ url: EVENTS_URL, method: 'GET', dataType: 'json', timeout, data });
 }

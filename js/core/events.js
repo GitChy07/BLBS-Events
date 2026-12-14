@@ -1,159 +1,98 @@
-// ================================================================
-// [C6] [C14] Vom Browserereignis zur passenden Funktion
-// LERNRELEVANZ: HOCH
-// on verbindet einen Eventtyp mit einem Callback. In einer normalen function
-// zeigt this hier auf das passende Element. event.target kann ein darin
-// angeklicktes Icon sein. Die Handler werden beim Start genau einmal
-// registriert.
-// ================================================================
-
-import {
-  handleToggleBookmarkByIndex,
-  handleToggleCurrentBookmark,
-  handleOpenBookmarks
-} from './bookmarks.js';
-import { handleTagToggle, handleResetTags, handleSortChange } from './filterActions.js';
-import { handleSearchSubmit, handleRadiusChange } from './search.js';
-import { handleSelectEvent, showEventWithCurrentDistance } from './selection.js';
+// [C6] [C14] Hier steht, was bei einem Klick oder einer Eingabe passiert.
+import { openBookmarks, toggleCurrentBookmark, toggleResultBookmark } from './bookmarks.js';
+import { changeSortOrder, resetTags, toggleTag } from './results.js';
+import { changeSearchRadius, searchForPlace } from './search.js';
+import { openResultDetails, openDetailsFromMapOrBookmark } from './selection.js';
 import { appState, defaultFilters } from './state.js';
 import { saveStateToStorage } from './storage.js';
-import { closeAutocomplete, bindAutocomplete } from '../extras/autocomplete.js';
-import { setRadius, getRadius, getSearchOptions } from '../views/form.js';
+import { bindAutocomplete, closeAutocomplete } from '../extras/autocomplete.js';
+import { getRadius, getSearchOptions, setRadius } from '../views/form.js';
 import { hideAlert, showResultsView } from '../views/status.js';
 
 export function bindEvents() {
-  $('#homeLink').on('click', function (event) {
-    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-    event.preventDefault();
-    Object.assign(appState, defaultFilters());
-    saveStateToStorage(appState);
-    window.location.reload();
-  });
-
-  // [C6] Der Callback läuft erst beim Absenden. preventDefault verhindert
-  // das Neuladen der ganzen Seite, auch bei Enter im Eingabefeld.
-  $('#searchForm').on('submit', function (e) {
-    e.preventDefault();
-    closeAutocomplete();
-
-    const query = $('#locationInput').val().trim();
-
-    if (!query) {
-      $('#locationInput').addClass('is-invalid');
-      return;
-    }
-    $('#locationInput').removeClass('is-invalid');
-
-    if (!document.getElementById('eventDate').reportValidity()) return;
-    handleSearchSubmit(query, getSearchOptions());
-  });
+  $('#homeLink').on('click', reloadWithDefaultFilters);
+  $('#searchForm').on('submit', submitSearch);
+  $('#alertBox').on('click', '#closeAlertBtn', hideAlert);
 
   bindAutocomplete();
   bindRadius();
-  bindResults();
-  $('#alertBox').on('click', '#closeAlertBtn', hideAlert);
+  bindResultActions();
+  bindDetailActions();
+}
+
+function reloadWithDefaultFilters(event) {
+  if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  Object.assign(appState, defaultFilters());
+  saveStateToStorage(appState);
+  window.location.reload();
+}
+
+function submitSearch(event) {
+  // [C6] Enter und der Suchbutton lösen beide submit aus.
+  event.preventDefault();
+  closeAutocomplete();
+
+  const $location = $('#locationInput');
+  const query = $location.val().trim();
+  $location.toggleClass('is-invalid', !query);
+  if (!query || !document.getElementById('eventDate').reportValidity()) return;
+
+  searchForPlace(query, getSearchOptions());
 }
 
 function bindRadius() {
-  // [C6] Bei mehreren Klicks startet erst nach 300 ms Ruhe eine neue Suche.
-  // Alle drei Handler teilen sich denselben Timer in dieser Funktion.
-  let radiusDebounceTimer = null;
-
-  function fireRadiusChange(r) {
-    if (radiusDebounceTimer) {
-      clearTimeout(radiusDebounceTimer);
-    }
-    radiusDebounceTimer = setTimeout(function () {
-      radiusDebounceTimer = null;
-      handleRadiusChange(r);
-    }, 300);
+  let radiusTimer;
+  function updateRadius(value) {
+    const radius = setRadius(value);
+    // Erst 300 ms nach der letzten Änderung erneut suchen.
+    clearTimeout(radiusTimer);
+    radiusTimer = setTimeout(() => changeSearchRadius(radius), 300);
   }
 
-  // ▼ Minus-Button: um 1 verringern
-  $('#radiusDown').on('click', function () {
-    const r = setRadius(getRadius() - 1);
-    fireRadiusChange(r);
-  });
+  $('#radiusDown').on('click', () => updateRadius(getRadius() - 1));
+  $('#radiusUp').on('click', () => updateRadius(getRadius() + 1));
+  $('#radiusInput').on('change', function () { updateRadius($(this).val()); });
+}
 
-  // ▲ Plus-Button: um 1 erhöhen
-  $('#radiusUp').on('click', function () {
-    const r = setRadius(getRadius() + 1);
-    fireRadiusChange(r);
+function bindResultActions() {
+  $('#sort-select').on('change', function () { changeSortOrder($(this).val()); });
+  $('#tagFilterBar').on('click', '.tag-chip-btn', function () {
+    if (this.dataset.tag) toggleTag(this.dataset.tag);
   });
+  $('#resetTagFiltersBtn').on('click', resetTags);
 
-  // Bestätigung per Tab/Enter/Blur: Wert klemmen und Suche neu auslösen
-  $('#radiusInput').on('change', function () {
-    const r = setRadius($(this).val());
-    fireRadiusChange(r);
+  // [C6] Die Karten entstehen erst nach der Suche. Die Handler sitzen am
+  // Container, der bereits beim Start vorhanden ist.
+  const $results = $('#eventsContainer');
+  $results.on('click', '#inlineResetTagsBtn', resetTags);
+  $results.on('click', '.show-detail-btn', function (event) {
+    event.stopPropagation();
+    openResultDetails(Number(this.dataset.eventIndex));
+  });
+  $results.on('click', '.bookmark-card-btn', function (event) {
+    event.stopPropagation();
+    toggleResultBookmark(Number(this.dataset.eventIndex));
+  });
+  $results.on('click', '.event-card', function (event) {
+    if ($(event.target).closest('button, a').length) return;
+    openResultDetails(Number(this.dataset.eventIndex));
+  });
+  $results.on('keydown', '.event-card', function (event) {
+    if (event.target !== this || (event.key !== 'Enter' && event.key !== ' ')) return;
+    event.preventDefault();
+    openResultDetails(Number(this.dataset.eventIndex));
   });
 }
 
-function bindResults() {
-  // [EXTRA] [C6] Sortierung und Tags ändern nur die bereits geladenen Treffer.
-  $('#sort-select').on('change', function () {
-    handleSortChange($(this).val());
-  });
-
-  // Tag-Filter klicken & zurücksetzen
-  $('#tagFilterBar').on('click', '.tag-chip-btn', function () {
-    const tag = String($(this).data('tag') || '');
-    if (tag) {
-      handleTagToggle(tag);
-    }
-  });
-
-  $('#resetTagFiltersBtn').on('click', function () {
-    handleResetTags();
-  });
-
-  // [C6] Delegation: Der Elternknoten existiert bereits beim Start.
-  // Ein Klick steigt von der neuen Karte zu ihm auf (Bubbling).
-  // stopPropagation verhindert, dass Merken auch die Details öffnet.
-  const $container = $('#eventsContainer');
-
-  $container.on('click', '#inlineResetTagsBtn', function () {
-    handleResetTags();
-  });
-
-  $container.on('click', '.show-detail-btn', function (e) {
-    e.stopPropagation();
-    const idx = parseInt($(this).data('event-index'), 10);
-    handleSelectEvent(idx);
-  });
-
-  $container.on('click', '.bookmark-card-btn', function (e) {
-    e.stopPropagation();
-    const idx = parseInt($(this).data('event-index'), 10);
-    handleToggleBookmarkByIndex(idx);
-  });
-
-  $container.on('click', '.event-card', function (e) {
-    if ($(e.target).closest('button, a').length) return;
-    const idx = parseInt($(this).data('event-index'), 10);
-    handleSelectEvent(idx);
-  });
-
-  $container.on('keydown', '.event-card', function (e) {
-    if (e.target !== this) return;
-    if (e.key === 'Enter' || e.key === ' ') {
-      e.preventDefault();
-      const idx = parseInt($(this).data('event-index'), 10);
-      handleSelectEvent(idx);
-    }
-  });
-
-  // Detail-Ansicht Zurück & Merkliste
+function bindDetailActions() {
   $('#backToResultsBtn').on('click', function () {
     appState.currentEvent = null;
     showResultsView(appState.events.length > 0);
   });
-
-  $('#bookmarkBtn').on('click', handleOpenBookmarks);
-
-  $('#bookmarkEventBtn').on('click', handleToggleCurrentBookmark);
-
-  // [EXTRA] Auch eine Markierung auf der Landkarte kann ein Detail öffnen.
+  $('#bookmarkBtn').on('click', openBookmarks);
+  $('#bookmarkEventBtn').on('click', toggleCurrentBookmark);
   $(document).on('blbs:openMapEvent', function (_, event) {
-    showEventWithCurrentDistance(event);
+    openDetailsFromMapOrBookmark(event);
   });
 }

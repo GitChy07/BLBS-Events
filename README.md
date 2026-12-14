@@ -35,6 +35,8 @@ Beide Ansichten speichern ihre Auswahl getrennt. Ohne Datum sind alle geladenen 
 
 Mit [KOMPETENZEN.md](KOMPETENZEN.md) kannst du die 18 Kompetenzen an einer Suche durchgehen. Im [Prüfprotokoll](PRUEFPROTOKOLL.md) stehen der Vorher-Nachher-Vergleich, die Validierung und bekannte Grenzen.
 
+Folge für eine Suche zuerst [der Eingabe](js/core/events.js), dann [der Ortssuche und dem Eventabruf](js/core/search.js) und zuletzt [der Ergebnisliste](js/core/results.js).
+
 ## Start mit XAMPP
 
 1. Lege das Projekt unter `htdocs/BLBS-Events` ab und starte Apache.

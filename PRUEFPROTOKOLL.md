@@ -22,16 +22,16 @@ git check-ignore js/config.js m133-unterlagen/Lernjournal_M133.pdf
 | Ausgangspunkt | Heute | Nachweis |
 |---|---|---|
 | `app.js`, `initApp`, `appState` | [Start](js/core/init.js), [Zustand](js/core/state.js), [Speicher](js/core/storage.js) | C1, C2, C17, C18 |
-| `ui.js`, `init` und Callbacks in `app.js` | [Eventhandler](js/core/events.js), [Suchaktionen](js/core/search.js), [Ortsauswahl](js/core/location.js), [Vorschläge](js/extras/autocomplete.js) | C5, C6, C14 |
+| `ui.js`, `init` und Callbacks in `app.js` | [Eventhandler](js/core/events.js), [Ortssuche und Eventabruf](js/core/search.js), [Vorschläge](js/extras/autocomplete.js) | C5, C6, C14 |
 | `app.js`, `searchLocation` und `fetchAutocompleteLocations` | [Gemeinsamer GeoAdmin-Request](js/api/geoadmin.js) | C9, C10, C11 |
-| `app.js`, `fetchEventfrog`, `fetchEventfrogLocations`, `fetchOpenDataBS` | [Eventfrog](js/api/eventfrog.js), [Orte](js/api/venues.js), [Basel](js/api/basel.js), [Umwandlung](js/helpers/) | C5, C9, C10, C11, C14 |
+| `app.js`, `fetchEventfrog`, `fetchEventfrogLocations`, `fetchOpenDataBS` | [Eventfrog-Events und -Orte](js/api/eventfrog.js), [Basel](js/api/basel.js), [Umwandlung](js/helpers/) | C5, C9, C10, C11, C14 |
 | `app.js`, `onEventsLoaded`, Filter und Distanz | [Ergebnisse](js/core/results.js), [Filter](js/extras/filters.js), [Tags](js/extras/tags.js), [Luftlinie](js/extras/distance.js) | C5, C17, C18 |
 | `ui.js`, `renderEvents`, `showEventDetails`, Meldungen | [Karten der Liste](js/views/cards.js), [Detail](js/views/details.js), [Status](js/views/status.js), [Formular](js/views/form.js) | C7, C8, C11–C16 |
 | `app.js` und `ui.js`, Transport und Merken | [Fahrplanabruf](js/api/transport.js), [Tabelle](js/views/transport.js), [Merkliste](js/core/bookmarks.js), [Dialog](js/views/bookmarks.js) | C6–C14, C16, C17 je nach Abschnitt |
 | `map.js`, `initMap`, `createEventPin`, `buildStyle` | [Karte mit vier Teilbereichen](js/extras/map/), [regionale Daten](js/api/regional.js), [Folgeseiten](js/helpers/pagination.js) | Extra mit C6, C7, C8, C9, C10, C11, C14, C15, C16 |
 | `index.html` und `css/style.css` | [HTML](index.html) und [CSS](css/style.css) mit Lernmarkierungen und überprüfter Struktur | C4, C8, C13, C15, C16 |
 
-Die frühere Vermittlung über `window.BLBS_UI` entfällt. Die Module importieren die benötigten Funktionen direkt. Die dünne Funktion `fetchEvents` entfällt ebenfalls. Die Suche ruft `fetchEventfrog` auf. Die Animationen stehen bei der jeweiligen DOM-Änderung. Die alte Sicherung `js/app.js.bak` bleibt unverändert und wird nicht geladen.
+Die Module importieren die benötigten Funktionen direkt. `loadSearchEvents` ruft zuerst Eventfrog und bei Bedarf Basel-Stadt auf. Die Animationen stehen bei der jeweiligen DOM-Änderung. `js/app.js.bak` ist eine alte Sicherung.
 
 ## Befunde aus dem Ausgangsstand und Korrekturen
 
@@ -125,3 +125,11 @@ Die vollständige JSON-Ausgabe der gemeinsamen Prüfung bei Exitcode 0 lautete
 - Bei 320, 375, 768, 1024 und 1280 CSS-Pixeln entstand in beiden Ansichten kein horizontaler Seitenüberlauf. Die bisherigen Browserprüfungen für Ortssuche, ÖV, Merkliste, Sortierung und Fehlerfälle liefen ebenfalls durch.
 - Live-Suche für Basel am 19. Dezember 2026 als gewähltem Veranstaltungstag ergab im Test 98 Eventfrog-Treffer. Beim simulierten Worker-Ausfall ergab die echte Abfrage für den 13. Dezember zwei Basler Treffer. Die Kartenfilter wurden mit kontrollierten Testdaten geprüft.
 - [C4] Nu HTML Checker 26.12.12 meldete für HTML, CSS und acht aktuelle DOM-Snapshots keine Fehler und keine Warnungen. Darunter waren die gefilterte Karte und beide Live-Listen.
+
+## Vereinfachung vom 14. Dezember 2026
+
+Der Vergleich mit `8f1de11` ergab in Edge an 21 sichtbaren Prüfpunkten dieselben Ausgaben. Geprüft wurden die Ortssuche und Vorschläge, leere Antworten und Ausfälle, ÖV-Details, die Merkliste samt alten IDs, Neuladen und Zurücksetzen sowie Kartenfilter und Marker. Die Datenquellen lieferten kontrollierte Antworten. Für die Karteninteraktion kam eine Testversion der MapLibre-Schnittstelle zum Einsatz.
+
+Ein separater Vergleich der Daten und Einstellungen ergab dieselben Sortierungen, Tag- und Zeitfilter, umgewandelten Events und gespeicherten Merklisten.
+
+Zusätzlich geprüft wurden der erneute Kartenabruf nach dem Ausfall einer Quelle und zwei sich überschneidende Suchen. Die spätere Antwort der älteren Anfrage überschreibt die neueste Suche nicht.

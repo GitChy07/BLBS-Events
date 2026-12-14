@@ -1,59 +1,59 @@
-// ================================================================
-// [C5] [C17] Treffer übernehmen und Suchzustand sichern
-// LERNRELEVANZ: HOCH
-// Beide Quellen enden bei onEventsLoaded. Ein Set speichert jeden Tag nur
-// einmal. filter behält passende Einträge. Erst danach speichern wir den
-// Zustand und aktualisieren die Ansicht.
-// ================================================================
-
+// [C5] [C7] [C17] Suchtreffer anzeigen und die Filterauswahl behalten.
+// Tags und Sortierung arbeiten mit den bereits geladenen Events.
 import { appState } from './state.js';
 import { fillMissingBookmarkDetails, saveStateToStorage } from './storage.js';
-import { computeTagStats, filterEventsByTags, sortEvents } from '../extras/filters.js';
+import { countTags, filterEventsByTags, sortEvents } from '../extras/filters.js';
 import { renderEvents } from '../views/cards.js';
 import { updateResultsMeta, renderTagFilters } from '../views/filters.js';
-import { showLoading, updateDatasourceBadge } from '../views/status.js';
+import { updateDatasourceBadge } from '../views/status.js';
 
-/**
- * Zentraler Einstiegspunkt nach dem Laden neuer Basis-Events aus einer Datenquelle.
- *
- * @param {Array<Object>} events
- * @param {'eventfrog'|'opendata-bs'} source
- */
-export function onEventsLoaded(events, source) {
-  appState.events           = events;
+export function showSearchResults(events, source) {
+  appState.events = events;
   appState.activeDatasource = source;
-  appState.lastSearchAt     = new Date().toISOString();
+  appState.lastSearchAt = new Date().toISOString();
 
-  // [C18] Nach dem Neuladen bleiben nur Tags erhalten, die noch vorkommen.
-  const verfuegbareTags = new Set();
-  for (const event of events) {
-    for (const tag of event.tags || []) {
-      verfuegbareTags.add(tag.toLowerCase());
-    }
-  }
-  appState.activeTags = appState.activeTags.filter(function (tag) {
-    return verfuegbareTags.has(tag.toLowerCase());
-  });
+  // [C18] Nach dem Neuladen bleiben Tags erhalten, wenn sie in den neuen Treffern vorkommen.
+  const availableTags = new Set(events.flatMap(event => (event.tags || []).map(tag => tag.toLowerCase())));
+  appState.activeTags = appState.activeTags.filter(tag => availableTags.has(tag.toLowerCase()));
 
   fillMissingBookmarkDetails(appState, events);
   saveStateToStorage(appState);
-
-  showLoading(false);
   updateDatasourceBadge(source);
-  applyFiltersAndSort();
+  renderResults();
 }
 
-// [C7] Die sortierte Liste bestimmt Anzeige und spätere Klickziele.
-// Kategorie, Datum und Uhrzeit wurden bereits beim API-Abruf geprüft.
-export function applyFiltersAndSort() {
-  const tagStats = computeTagStats(appState.events);
-  const filtered = filterEventsByTags(appState.events, appState.activeTags);
-  const sorted   = sortEvents(filtered, appState.sortBy);
+export function toggleTag(tag) {
+  const tagName = tag.toLowerCase();
+  const index = appState.activeTags.findIndex(activeTag => activeTag.toLowerCase() === tagName);
+  if (index === -1) {
+    appState.activeTags.push(tag);
+  } else {
+    appState.activeTags.splice(index, 1);
+  }
+  saveStateToStorage(appState);
+  renderResults();
+}
 
-  appState.displayedEvents = sorted;
+export function resetTags() {
+  appState.activeTags = [];
+  saveStateToStorage(appState);
+  renderResults();
+}
 
-  renderTagFilters(tagStats, appState.activeTags);
-  updateResultsMeta(sorted.length, appState.events.length, appState.sortBy);
-  const bookmarkIds = appState.bookmarks.map(bookmark => bookmark.id);
-  renderEvents(sorted, bookmarkIds, appState.activeTags.length > 0, !appState.currentEvent);
+export function changeSortOrder(sortOrder) {
+  appState.sortBy = sortOrder || 'date-asc';
+  saveStateToStorage(appState);
+  renderResults();
+}
+
+function renderResults() {
+  const { events, activeTags, sortBy, bookmarks, currentEvent } = appState;
+  const matchingEvents = filterEventsByTags(events, activeTags);
+  const sortedEvents = sortEvents(matchingEvents, sortBy);
+  appState.displayedEvents = sortedEvents;
+
+  renderTagFilters(countTags(events), activeTags);
+  updateResultsMeta(sortedEvents.length, events.length, sortBy);
+  const bookmarkIds = bookmarks.map(bookmark => bookmark.id);
+  renderEvents(sortedEvents, bookmarkIds, activeTags.length > 0, !currentEvent);
 }

@@ -1,10 +1,8 @@
 // ================================================================
 // [C9] [C10] [C14] Ort über GeoAdmin suchen
 // LERNRELEVANZ: HOCH
-// $.ajax sendet die data-Felder als GET-Parameter. jQuery liest JSON und ruft
-// später success oder error auf. Auch HTTP 200 kann eine leere Liste
-// liefern. parseGeoAdminLocation lässt nur BL und BS zu, darum ist keine
-// weitere Kantonspriorisierung nötig.
+// $.ajax sendet die data-Felder als GET-Parameter. readLocations liest
+// die Antwort und übernimmt nur Vorschläge aus BL und BS.
 // ================================================================
 
 import { stripHtmlTags } from '../helpers/format.js';
@@ -54,8 +52,7 @@ function parseGeoAdminLocation(res) {
 }
 
 // [C9] Dieselbe Anfrage dient der Suche und den Vorschlägen.
-// onSuccess und onError sind Funktionen, die der Aufrufer mitgibt.
-export function requestLocations(query, onSuccess, onError) {
+export function requestLocations(query) {
   return $.ajax({
     url: 'https://api3.geo.admin.ch/rest/services/api/SearchServer',
     method: 'GET',
@@ -66,13 +63,11 @@ export function requestLocations(query, onSuccess, onError) {
       type: 'locations',
       origins: 'gg25,zipcode',
       limit: 8
-    },
-    success: function (antwort) {
-      // map wandelt jeden Eintrag um. filter(Boolean) entfernt hier null.
-      const results = antwort?.results || [];
-      const locations = results.map(parseGeoAdminLocation).filter(Boolean);
-      onSuccess(locations);
-    },
-    error: onError
+    }
   });
+}
+
+export function readLocations(response) {
+  // map wandelt jeden Eintrag um. filter(Boolean) entfernt ungültige Einträge.
+  return (response?.results || []).map(parseGeoAdminLocation).filter(Boolean);
 }

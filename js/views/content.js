@@ -1,7 +1,7 @@
 // ================================================================
 // [HILFSFUNKTION] [C5] [C14] Text und Bilder für die Ausgabe
 // LERNRELEVANZ: MITTEL
-// esc setzt einen Textknoten und liest dessen HTML-Schreibweise.
+// escapeHtml setzt einen Textknoten und liest dessen HTML-Schreibweise.
 // Anführungszeichen müssen in Attributen zusätzlich maskiert werden. Bei
 // einem Bildfehler versucht der Browser einmal den Worker und zeigt danach
 // ein Symbol.
@@ -13,11 +13,11 @@ import { enforceHttpsUrl } from '../helpers/format.js';
 /**
  * Maskiert Text für HTML und für Werte in Anführungszeichen.
  *
- * @param {*} wert
+ * @param {*} value
  * @returns {string}
  */
-export function esc(wert) {
-  const text = String(wert ?? '');
+export function escapeHtml(value) {
+  const text = String(value ?? '');
   return $('<div>').text(text).html().replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
@@ -54,16 +54,16 @@ export function sanitizeHtml(html) {
 /**
  * Liefert die Bootstrap-Icon-Klasse für eine Event-Kategorie.
  *
- * @param {string} kategorie
+ * @param {string} category
  * @returns {string}
  */
-export function getKategorieIcon(kategorie) {
+export function getCategoryIcon(category) {
   return {
     markets:  'bi-shop text-success',
     concerts: 'bi-music-note-beamed text-danger',
     culture:  'bi-palette text-info',
     all:      'bi-calendar-event text-primary'
-  }[kategorie] || 'bi-calendar-event text-primary';
+  }[category] || 'bi-calendar-event text-primary';
 }
 
 /**
@@ -72,12 +72,12 @@ export function getKategorieIcon(kategorie) {
  * 2. Schlägt auch der Proxy fehl: Sauberes Platzhalter-Banner mit Kategorie-Icon anzeigen.
  *
  * @param {HTMLImageElement} imgEl
- * @param {string} [kategorieIcon='bi-calendar-event text-primary']
+ * @param {string} [categoryIcon='bi-calendar-event text-primary']
  */
-export function handleEventImageError(imgEl, kategorieIcon) {
+export function handleEventImageError(imgEl, categoryIcon) {
   if (!imgEl) return;
 
-  const iconClass   = kategorieIcon || 'bi-calendar-event text-primary';
+  const iconClass   = categoryIcon || 'bi-calendar-event text-primary';
   const cleanImgUrl = enforceHttpsUrl(
     imgEl.getAttribute('data-original-src') || imgEl.getAttribute('src') || ''
   );

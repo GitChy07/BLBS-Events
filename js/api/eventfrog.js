@@ -1,158 +1,122 @@
-// ================================================================
-// [C9] [C10] [C11] [C14] Eventfrog über den Cloudflare Worker
-// LERNRELEVANZ: HOCH
-// encodeURIComponent verpackt die Zieladresse als einen Parameter. Der Worker
-// leitet die Anfrage weiter. Bei leerer Liste oder Fehler übernimmt Basel-
-// Stadt. regionalDone ist nur bei der Karte gesetzt. Deren Ergebnisse
-// fliessen separat zurück.
-// ================================================================
-
-import { fetchOpenDataBS } from './basel.js';
-import { fetchEventfrogLocations } from './venues.js';
-import { onEventsLoaded } from '../core/results.js';
+// [C9] [C10] [C14] Eventfrog liefert Events und Veranstaltungsorte.
+// Der Worker leitet die Anfrage an die kodierte Eventfrog-Adresse weiter.
 import { apiKey, WORKER_PROXY_URL } from '../core/state.js';
 import { getLocationIds, normalizeEventfrogEvents } from '../helpers/eventfrog.js';
-import { filterEventsByOptions } from '../extras/filters.js';
-import { todayInZurich } from '../helpers/format.js';
+import { readTranslatedText, todayInZurich } from '../helpers/format.js';
 import { loadRemainingEventPages } from '../helpers/pagination.js';
-import { showLoading, showAlert, hideAlert } from '../views/status.js';
 
-export const EVENTFROG_EVENTS_URL = 'https://api.eventfrog.net/public/v1/events';
+const EVENTS_URL = 'https://api.eventfrog.net/public/v1/events';
+const LOCATIONS_URL = 'https://api.eventfrog.net/public/v1/locations';
 
-export function fetchEventfrog(search, regionalDone) {
-  const { searchLat, searchLng, radius, category, eventDate, earliestTime } = search;
-  // Wir behalten die Eingaben dieser Anfrage auch für einen möglichen Fallback.
-  const options = { searchLat, searchLng, radius, category, eventDate, earliestTime };
-  const pageSize = regionalDone ? 1000 : 100;
+export async function loadEventfrogEvents(search, forMap = false) {
   const query = new URLSearchParams({
-    lat: searchLat,
-    lng: searchLng,
-    r: radius,
-    perPage: pageSize,
-    // [C9] Bei späteren Terminen beginnen die ersten 100 Treffer am gewählten Tag.
-    from: eventDate || todayInZurich()
+    lat: search.searchLat,
+    lng: search.searchLng,
+    r: search.radius,
+    perPage: forMap ? 1000 : 100,
+    from: search.eventDate || todayInZurich()
   });
-  const targetUrl = EVENTFROG_EVENTS_URL + '?' + query.toString();
+  const url = EVENTS_URL + '?' + query;
+  const firstPage = await requestEventfrog(url);
+  const firstEvents = Array.isArray(firstPage?.events) ? firstPage.events : [];
 
-  let wirdWeiterGeladen = false;
-  let regionalIncomplete = false;
+  // Die Liste nutzt die erste Seite. Für die Karte laden wir weitere Seiten.
+  const pages = forMap
+    ? await loadRemainingEventPages(firstPage, 'events', 'totalNumberOfResources',
+      page => requestEventfrog(url + '&page=' + page))
+    : { items: firstEvents, incomplete: false };
 
-  function verarbeiteEventfrogEvents(rohdaten, locationsById) {
-    const mode = regionalDone ? 'map' : 'list';
-    const events = normalizeEventfrogEvents(rohdaten, locationsById, searchLat, searchLng, radius, mode);
+  const { events, missingLocations } = await addEventLocations(pages.items, search, forMap ? 'map' : 'list');
+  return {
+    events,
+    hasRecords: pages.items.length > 0,
+    missingLocations,
+    incomplete: pages.incomplete || missingLocations
+  };
+}
 
-    if (regionalDone) {
-      regionalDone({ events: events, source: 'Eventfrog', failed: regionalIncomplete });
-      return;
-    }
-    const matches = filterEventsByOptions(events, options);
-    if (matches.length === 0) {
-      console.info('[fetchEventfrog] Keine Events nach Filter. Versuche Fallback auf Open Data BS...');
-      wirdWeiterGeladen = true;
-      showAlert('Keine passenden Eventfrog-Treffer. Suche in Open Data Basel-Stadt.', 'info');
-      fetchOpenDataBS(options);
-      return;
-    }
+export async function loadEventfrogEventsById(ids) {
+  const query = new URLSearchParams(ids.map(id => ['id', id]));
+  const response = await requestEventfrog(EVENTS_URL + '?' + query, 10000);
+  const wanted = new Set(ids);
+  const records = (response.events || []).filter(event => wanted.has(String(event.id ?? event.eventId)));
+  const search = { searchLat: null, searchLng: null, radius: 0 };
+  const { events } = await addEventLocations(records, search, 'bookmarks');
+  return events;
+}
 
-    onEventsLoaded(matches, 'eventfrog');
-  }
-
-  // [C9] [C10] Die API-Adresse ist ein Parameter des Workers. Ohne Kodierung
-  // würde der Worker die &-Zeichen als eigene Parametergrenzen lesen.
-  const ajaxOptions = {
-    url: WORKER_PROXY_URL + encodeURIComponent(targetUrl),
+function requestEventfrog(url, timeout = 15000) {
+  return $.ajax({
+    url: WORKER_PROXY_URL + encodeURIComponent(url),
     method: 'GET',
     dataType: 'json',
-    timeout: 15000,
-    beforeSend: function () {
-      if (regionalDone) return;
-      showLoading(true);
-      hideAlert();
-    },
-    // [C9] Für die Karte laden wir weitere Seiten. Die Liste nutzt die erste Seite.
-    success: async function (response) {
-      let rohdaten = response && response.events ? response.events : [];
-      if (regionalDone) {
-        const batch = await loadRemainingEventPages(response, 'events', 'totalNumberOfResources',
-          page => $.ajax({
-            url: WORKER_PROXY_URL + encodeURIComponent(targetUrl + '&page=' + page),
-            dataType: 'json', timeout: 15000, headers: ajaxOptions.headers
-          }));
-        rohdaten = batch.items;
-        regionalIncomplete = batch.incomplete;
-        if (!rohdaten.length) {
-          regionalDone({ events: [], source: 'Eventfrog', failed: regionalIncomplete });
-          return;
-        }
-      }
+    timeout,
+    headers: apiKey ? { Authorization: 'Bearer ' + apiKey } : undefined
+  });
+}
 
-      if (!Array.isArray(rohdaten) || rohdaten.length === 0) {
-        console.info('[fetchEventfrog] Eventfrog lieferte keine Events in response.events. Wechsle zu Open Data BS Fallback...');
-        wirdWeiterGeladen = true;
-        showAlert('Eventfrog liefert keine Events. Suche in Open Data Basel-Stadt.', 'info');
-        fetchOpenDataBS(options);
-        return;
-      }
-
-      // Manche Events verweisen auf denselben Veranstaltungsort.
-      // Das Set verhindert doppelte Anfragen für dieselbe ID.
-      const uniqueLocationIds = [];
-      const seenLocationIds   = new Set();
-
-      rohdaten.forEach(function (evt) {
-        const ids = getLocationIds(evt);
-        ids.forEach(function (rawId) {
-          if (rawId === undefined || rawId === null) return;
-          const idStr = String(rawId).trim();
-          if (idStr && !seenLocationIds.has(idStr)) {
-            seenLocationIds.add(idStr);
-            uniqueLocationIds.push(idStr);
-          }
-        });
-      });
-
-      if (uniqueLocationIds.length > 0) {
-        wirdWeiterGeladen = true;
-        fetchEventfrogLocations(uniqueLocationIds, function (locationsById, incomplete) {
-          if (incomplete && regionalDone) regionalIncomplete = true;
-          if (incomplete && !regionalDone) {
-            showAlert('Einige Veranstaltungsorte konnten nicht geladen werden.', 'warning');
-          }
-          verarbeiteEventfrogEvents(rohdaten, locationsById);
-        });
-      } else {
-        verarbeiteEventfrogEvents(rohdaten, {});
-      }
-    },
-    // [C11] Die Karte meldet unvollständige Daten. Die Liste startet den Ersatzabruf.
-    error: function (xhr, status, fehler) {
-      if (regionalDone) {
-        regionalDone({ events: [], source: 'Eventfrog', failed: true });
-        return;
-      }
-      console.info(
-        '[fetchEventfrog] Anfrage fehlgeschlagen (HTTP ' + (xhr.status || status) + ': ' + fehler + '). ' +
-        'Wechsle automatisch zu Open Data Basel-Stadt (Fallback)...'
-      );
-      wirdWeiterGeladen = true;
-      showAlert(
-        '<i class="bi bi-info-circle me-2"></i>' +
-        'Eventfrog-API nicht erreichbar (HTTP ' + (xhr.status || status) + '). ' +
-        'Automatisch umgeschaltet auf <strong>Open Data Basel-Stadt</strong>.',
-        'info'
-      );
-      fetchOpenDataBS(options);
-    },
-    complete: function () {
-      if (!regionalDone && !wirdWeiterGeladen) {
-        showLoading(false);
-      }
+async function addEventLocations(records, search, mode) {
+  // Mehrere Events können denselben Veranstaltungsort haben. Ein Set entfernt doppelte IDs.
+  const ids = new Set();
+  for (const record of records) {
+    for (const value of getLocationIds(record)) {
+      const id = String(value ?? '').trim();
+      if (id) ids.add(id);
     }
-  };
-
-  if (apiKey) {
-    ajaxOptions.headers = { 'Authorization': 'Bearer ' + apiKey };
   }
 
-  $.ajax(ajaxOptions);
+  const { locations, incomplete } = await loadEventLocations([...ids]);
+  const { searchLat, searchLng, radius } = search;
+  const events = normalizeEventfrogEvents(records, locations, searchLat, searchLng, radius, mode);
+  return { events, missingLocations: incomplete };
+}
+
+async function loadEventLocations(ids) {
+  const requests = [];
+  for (let start = 0; start < ids.length; start += 100) {
+    const query = new URLSearchParams(ids.slice(start, start + 100).map(id => ['id', id]));
+    requests.push(requestEventfrog(LOCATIONS_URL + '?' + query));
+  }
+
+  // Ein Ausfall soll die erfolgreichen Antworten der anderen Gruppen nicht verwerfen.
+  const responses = await Promise.allSettled(requests);
+  const locations = Object.create(null);
+  let incomplete = false;
+  for (const response of responses) {
+    if (response.status === 'rejected') {
+      incomplete = true;
+      console.warn('[Eventfrog] Veranstaltungsorte konnten nicht geladen werden:', response.reason?.status);
+      continue;
+    }
+    const data = response.value;
+    const records = Array.isArray(data) ? data : data?.locations || data?.data || data?.items || [];
+    if (records.length === 0) incomplete = true;
+    for (const record of records) {
+      if (!record || typeof record !== 'object') continue;
+      const id = String(record.id || record.locationId || '').trim();
+      if (id) locations[id] = readLocation(record, id);
+    }
+  }
+  return { locations, incomplete };
+}
+
+function readLocation(record, id) {
+  const geo = record.geo;
+  const coordinates = record.coordinates;
+  const lat = parseFloat(record.lat ?? record.latitude ?? geo?.lat ?? geo?.latitude ??
+    coordinates?.lat ?? coordinates?.latitude);
+  const lng = parseFloat(record.lng ?? record.lon ?? record.longitude ?? geo?.lng ?? geo?.lon ??
+    geo?.longitude ?? coordinates?.lng ?? coordinates?.lon ?? coordinates?.longitude);
+  const street = readTranslatedText(record.street || record.address || record.strasse);
+  const houseNumber = record.houseNumber || record.streetNumber || record.hausnummer;
+
+  return {
+    id,
+    name: readTranslatedText(record.name || record.title || record.bezeichnung),
+    street: [street, houseNumber].filter(Boolean).join(' ').trim(),
+    zip: String(record.zip || record.postalCode || record.plz || '').trim(),
+    city: readTranslatedText(record.city || record.town || record.ort),
+    lat: isNaN(lat) ? null : lat,
+    lng: isNaN(lng) ? null : lng
+  };
 }

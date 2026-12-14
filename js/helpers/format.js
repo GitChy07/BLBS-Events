@@ -1,7 +1,7 @@
 // ================================================================
 // [HILFSFUNKTION] [C5] Texte, Links und Datumswerte
 // LERNRELEVANZ: MITTEL
-// Beide Datenquellen liefern unterschiedliche Feldformen. getI18n wählt eine
+// Beide Datenquellen liefern unterschiedliche Feldformen. readTranslatedText wählt eine
 // Sprache. Für die Sortierung brauchen wir einen Zeitstempel, für die
 // Anzeige ein lesbares Datum. ...zone kopiert die Optionen für die
 // Zeitzone.
@@ -16,7 +16,7 @@ export function stripHtmlTags(rawText) {
     .trim();
 }
 
-export function getI18n(val) {
+export function readTranslatedText(val) {
   if (val === undefined || val === null) return '';
   if (typeof val === 'string') return val.trim();
   if (typeof val === 'object') {
@@ -80,7 +80,7 @@ export function readEventStartTime(rawStart, timestamp) {
   });
 }
 
-export function formatDatum(isoString) {
+export function formatDate(isoString) {
   if (!isoString) return '–';
   try {
     const d = new Date(isoString);
@@ -97,16 +97,16 @@ export function formatDatum(isoString) {
   }
 }
 
-export function formatDatumBereich(beginIso, endIso) {
+export function formatDateRange(beginIso, endIso) {
   if (!beginIso && !endIso) return '–';
-  if (!beginIso) return formatDatum(endIso);
-  if (!endIso) return formatDatum(beginIso);
+  if (!beginIso) return formatDate(endIso);
+  if (!endIso) return formatDate(beginIso);
 
   try {
     const start = new Date(beginIso);
     const end   = new Date(endIso);
     if (isNaN(start.getTime()) || isNaN(end.getTime())) {
-      return formatDatum(beginIso);
+      return formatDate(beginIso);
     }
 
     const sameDay = start.toLocaleDateString('de-CH', eventTimeZone(beginIso)) ===
@@ -114,11 +114,11 @@ export function formatDatumBereich(beginIso, endIso) {
     const endTime = readEventStartTime(endIso, end.getTime());
 
     if (sameDay && endTime) {
-      return formatDatum(beginIso) + ' – ' + endTime + ' Uhr';
+      return formatDate(beginIso) + ' – ' + endTime + ' Uhr';
     }
 
-    return formatDatum(beginIso) + ' bis ' + formatDatum(endIso);
+    return formatDate(beginIso) + ' bis ' + formatDate(endIso);
   } catch (e) {
-    return formatDatum(beginIso);
+    return formatDate(beginIso);
   }
 }

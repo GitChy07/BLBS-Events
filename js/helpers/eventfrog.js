@@ -7,114 +7,92 @@
 // ================================================================
 
 import { isInsideBlBsBbox, calculateDistance } from '../extras/distance.js';
-import { extractEventfrogTags, buildUnifiedTags, mappeKategorie } from '../extras/tags.js';
+import { extractEventfrogTags, buildUnifiedTags, guessCategory } from '../extras/tags.js';
 import {
-  getI18n,
+  readTranslatedText,
   enforceHttpsUrl,
   normalizeEventUrl,
   parseTimestampMs,
   readEventDate,
   readEventStartTime,
-  formatDatumBereich
+  formatDateRange
 } from './format.js';
 import { parseNumericPrice, formatEventfrogPrice } from './prices.js';
 
 // Eventfrog liefert je nach Event eine oder mehrere Orts-IDs.
-export function getLocationIds(evt) {
-  if (Array.isArray(evt.locationIds)) return evt.locationIds;
-  if (evt.locationId) return [evt.locationId];
+export function getLocationIds(record) {
+  if (Array.isArray(record.locationIds)) return record.locationIds;
+  if (record.locationId) return [record.locationId];
   return [];
 }
 
 // Die nachgeladene Adresse hat Vorrang vor den Ortsfeldern im Event.
-function readVenue(evt, locationsById, lat, lng, radius) {
-  const eventLocIds = getLocationIds(evt);
-
-  let matchedLoc = null;
-  for (let idx = 0; idx < eventLocIds.length; idx++) {
-    const lid = String(eventLocIds[idx] || '').trim();
-    if (lid && locationsById[lid]) {
-      matchedLoc = locationsById[lid];
-      break;
-    }
+function readVenue(record, locationsById, searchLat, searchLng, radius) {
+  let venue;
+  for (const value of getLocationIds(record)) {
+    const id = String(value || '').trim();
+    if (!id || !locationsById[id]) continue;
+    venue = locationsById[id];
+    break;
   }
 
-  let rawLat = NaN;
-  let rawLng = NaN;
-
-  if (matchedLoc && matchedLoc.lat !== null && matchedLoc.lng !== null) {
-    rawLat = matchedLoc.lat;
-    rawLng = matchedLoc.lng;
-  } else {
-    rawLat = parseFloat(evt.lat ?? evt.location?.lat ?? evt.latitude ?? 0);
-    rawLng = parseFloat(evt.lng ?? evt.location?.lng ?? evt.longitude ?? 0);
-  }
-
-  const hasOwnCoords = !isNaN(rawLat) && !isNaN(rawLng) && (rawLat !== 0 || rawLng !== 0);
-
-  let eventLat    = rawLat;
-  let eventLng    = rawLng;
-  let distanzWert = null;
-  let distanceKm  = null;
-
-  if (hasOwnCoords) {
-    if (Number.isFinite(lat) && Number.isFinite(lng)) distanceKm = calculateDistance(lat, lng, eventLat, eventLng);
-    distanzWert = distanceKm;
-  } else {
-    eventLat    = lat;
-    eventLng    = lng;
-    if (radius > 0) distanzWert = 'Im Umkreis (< ' + radius + ' km)';
-  }
-
-  const locAlias = getI18n(evt.locationAlias);
-  let ort             = '–';
-  let ortName         = '';
-  let venueName       = '';
-  let transportTarget = '';
-
-  if (matchedLoc) {
-    const locName   = matchedLoc.name || locAlias;
-    const zipCity   = [matchedLoc.zip, matchedLoc.city].filter(Boolean).join(' ');
-    ort             = [locName, matchedLoc.street, zipCity].filter(Boolean).join(', ') || '–';
-    ortName         = locName || zipCity || ort;
-    venueName       = matchedLoc.name || locAlias || zipCity || '';
-    transportTarget = [matchedLoc.street, zipCity].filter(Boolean).join(', ') ||
-                      [locName, zipCity].filter(Boolean).join(', ') ||
-                      ortName;
-  } else if (typeof evt.location === 'string') {
-    ort             = evt.location.trim();
-    ortName         = ort;
-    venueName       = ort;
-    transportTarget = ort;
-  } else if (evt.location && typeof evt.location === 'object') {
-    const locObjName = getI18n(evt.location.name);
-    const locCity    = getI18n(evt.location.city);
-    const locZip     = String(evt.location.zip || evt.location.postalCode || '').trim();
-    const locStreet  = getI18n(evt.location.address || evt.location.street);
-    const zipCity    = [locZip, locCity].filter(Boolean).join(' ');
-
-    ortName         = locAlias || locObjName || zipCity || '';
-    ort             = [locObjName || locAlias, locStreet, zipCity].filter(Boolean).join(', ') || '–';
-    venueName       = locObjName || locAlias || locCity || '';
-    transportTarget = [locStreet, zipCity].filter(Boolean).join(', ') || [ortName, zipCity].filter(Boolean).join(', ') || ort;
-  } else if (locAlias || evt.locationName || evt.ort) {
-    ort = locAlias || getI18n(evt.locationName || evt.ort);
-    ortName = ort;
-    venueName = ort;
-    transportTarget = ort;
-  }
+  const hasVenueCoords = venue && venue.lat !== null && venue.lng !== null;
+  const lat = hasVenueCoords ? venue.lat : parseFloat(record.lat ?? record.location?.lat ?? record.latitude ?? 0);
+  const lng = hasVenueCoords ? venue.lng : parseFloat(record.lng ?? record.location?.lng ?? record.longitude ?? 0);
+  const hasOwnCoords = !isNaN(lat) && !isNaN(lng) && (lat !== 0 || lng !== 0);
+  const hasSearchCoords = Number.isFinite(searchLat) && Number.isFinite(searchLng);
+  const distanceKm = hasOwnCoords && hasSearchCoords ? calculateDistance(searchLat, searchLng, lat, lng) : null;
+  const distance = !hasOwnCoords && radius > 0 ? 'Im Umkreis (< ' + radius + ' km)' : distanceKm;
 
   return {
-    location: ort,
-    locationName: ortName || ort,
-    venueName: venueName || ortName || ort,
-    transportTarget: transportTarget || ortName || ort,
-    lat: eventLat,
-    lng: eventLng,
-    distance: distanzWert,
-    distanceKm: distanceKm,
-    hasOwnCoords: hasOwnCoords
+    ...readVenueAddress(record, venue),
+    lat: hasOwnCoords ? lat : searchLat,
+    lng: hasOwnCoords ? lng : searchLng,
+    distance,
+    distanceKm,
+    hasOwnCoords
   };
+}
+
+function readVenueAddress(record, venue) {
+  const alias = readTranslatedText(record.locationAlias);
+  if (venue) {
+    const name = venue.name || alias;
+    const city = [venue.zip, venue.city].filter(Boolean).join(' ');
+    const address = [name, venue.street, city].filter(Boolean).join(', ') || '–';
+    const locationName = name || city || address;
+    return {
+      location: address,
+      locationName,
+      venueName: locationName,
+      transportTarget: [venue.street, city].filter(Boolean).join(', ') || locationName
+    };
+  }
+
+  const place = record.location;
+  if (place && typeof place === 'object') {
+    const name = readTranslatedText(place.name);
+    const city = readTranslatedText(place.city);
+    const zip = String(place.zip || place.postalCode || '').trim();
+    const street = readTranslatedText(place.address || place.street);
+    const zipCity = [zip, city].filter(Boolean).join(' ');
+    const address = [name || alias, street, zipCity].filter(Boolean).join(', ') || '–';
+    const locationName = alias || name || zipCity || address;
+    return {
+      location: address,
+      locationName,
+      venueName: name || alias || city || locationName,
+      transportTarget: [street, zipCity].filter(Boolean).join(', ') || locationName
+    };
+  }
+
+  let label = '–';
+  if (typeof place === 'string') {
+    label = place.trim();
+  } else if (alias || record.locationName || record.ort) {
+    label = alias || readTranslatedText(record.locationName || record.ort);
+  }
+  return { location: label, locationName: label, venueName: label, transportTarget: label };
 }
 
 function readImageUrl(image) {
@@ -122,55 +100,55 @@ function readImageUrl(image) {
   return image?.url || '';
 }
 
-export function normalizeEventfrogEvents(rohdaten, locationsById, lat, lng, radius, mode) {
-  const gemappt = rohdaten.map(function (evt, i) {
-    const eventTitle = (evt.title && (evt.title.de || evt.title.en)) ||
-                       getI18n(evt.title) ||
-                       getI18n(evt.name) ||
-                       getI18n(evt.bezeichnung) ||
+export function normalizeEventfrogEvents(records, locationsById, lat, lng, radius, mode) {
+  const events = records.map(function (record, i) {
+    const eventTitle = (record.title && (record.title.de || record.title.en)) ||
+                       readTranslatedText(record.title) ||
+                       readTranslatedText(record.name) ||
+                       readTranslatedText(record.bezeichnung) ||
                        'Unbekannter Event';
 
-    const venue = readVenue(evt, locationsById, lat, lng, radius);
+    const venue = readVenue(record, locationsById, lat, lng, radius);
 
-    const rawBegin       = evt.begin || evt.startDate || evt.datum || evt.date_start || '';
-    const rawEnd         = evt.end   || evt.endDate   || '';
+    const rawBegin       = record.begin || record.startDate || record.datum || record.date_start || '';
+    const rawEnd         = record.end   || record.endDate   || '';
     const beginTimestamp = parseTimestampMs(rawBegin);
     const endTimestamp   = parseTimestampMs(rawEnd);
 
     // ?? behält 0 als gültigen Preis. || würde bei 0 zum Ersatzwert wechseln.
-    const rawPriceInput = evt.lowestTicketPrice ?? evt.price ?? evt.preis ?? evt.ticketPrice;
-    const priceNumeric = parseNumericPrice(rawPriceInput, evt.isFree === true);
-    const preis        = formatEventfrogPrice(evt, priceNumeric);
+    const rawPrice = record.lowestTicketPrice ?? record.price ?? record.preis ?? record.ticketPrice;
+    const priceNumeric = parseNumericPrice(rawPrice, record.isFree === true);
+    const preis        = formatEventfrogPrice(record, priceNumeric);
 
-    const organizer = getI18n(evt.organizerName) ||
-                      (evt.organizer && getI18n(evt.organizer.name)) ||
-                      getI18n(evt.veranstalter) ||
+    const organizer = readTranslatedText(record.organizerName) ||
+                      (record.organizer && readTranslatedText(record.organizer.name)) ||
+                      readTranslatedText(record.veranstalter) ||
                       '';
 
-    const shortDesc = (evt.shortDescription && (evt.shortDescription.de || evt.shortDescription.en)) ||
-                      getI18n(evt.shortDescription) ||
+    const shortDescription = (record.shortDescription && (record.shortDescription.de || record.shortDescription.en)) ||
+                      readTranslatedText(record.shortDescription) ||
                       '';
-    const descHtml  = (evt.descriptionAsHTML && (evt.descriptionAsHTML.de || evt.descriptionAsHTML.en)) ||
-                      getI18n(evt.descriptionAsHTML) ||
+    const descriptionHtml  = (record.descriptionAsHTML && (record.descriptionAsHTML.de || record.descriptionAsHTML.en)) ||
+                      readTranslatedText(record.descriptionAsHTML) ||
                       '';
-    const descText  = getI18n(evt.description) ||
-                      shortDesc ||
-                      getI18n(evt.beschreibung) ||
+    const description  = readTranslatedText(record.description) ||
+                      shortDescription ||
+                      readTranslatedText(record.beschreibung) ||
                       '';
 
-    const rawUrl = evt.emblemToShow?.url ||
-                   evt.imageUrl ||
-                   readImageUrl(evt.image) ||
-                   readImageUrl(evt.images?.[0]) ||
-                   evt.bild;
-    const cleanImgUrl = enforceHttpsUrl(rawUrl);
+    const rawUrl = record.emblemToShow?.url ||
+                   record.imageUrl ||
+                   readImageUrl(record.image) ||
+                   readImageUrl(record.images?.[0]) ||
+                   record.bild;
+    const imageUrl = enforceHttpsUrl(rawUrl);
 
-    const eventUrl    = normalizeEventUrl(getI18n(evt.url) || evt.eventUrl || '');
-    const presaleLink = normalizeEventUrl(getI18n(evt.presaleLink) || evt.ticketUrl || '');
+    const eventUrl    = normalizeEventUrl(readTranslatedText(record.url) || record.eventUrl || '');
+    const presaleLink = normalizeEventUrl(readTranslatedText(record.presaleLink) || record.ticketUrl || '');
 
-    const isCancelled = evt.cancelled === true || evt.status === 'cancelled' || evt.isCancelled === true;
+    const isCancelled = record.cancelled === true || record.status === 'cancelled' || record.isCancelled === true;
 
-    const rawTags   = extractEventfrogTags(evt);
+    const rawTags   = extractEventfrogTags(record);
     const tags      = buildUnifiedTags(rawTags, {
       beginTimestamp: beginTimestamp,
       endTimestamp:   endTimestamp,
@@ -178,12 +156,12 @@ export function normalizeEventfrogEvents(rohdaten, locationsById, lat, lng, radi
       priceText:      preis
     });
 
-    const rawKatText = rawTags.join(' ') + ' ' + eventTitle + ' ' + shortDesc;
+    const categoryText = rawTags.join(' ') + ' ' + eventTitle + ' ' + shortDescription;
 
     return {
-      id:               evt.id || evt.eventId || ('ef-' + i),
+      id:               record.id || record.eventId || ('ef-' + i),
       title:            eventTitle,
-      date:             formatDatumBereich(rawBegin, rawEnd),
+      date:             formatDateRange(rawBegin, rawEnd),
       beginTimestamp:   beginTimestamp,
       startDate: readEventDate(rawBegin),
       endDate: readEventDate(rawEnd),
@@ -191,32 +169,32 @@ export function normalizeEventfrogEvents(rohdaten, locationsById, lat, lng, radi
       endTime:          readEventStartTime(rawEnd, endTimestamp),
       // ... übernimmt alle Ortsfelder in das gemeinsame Eventobjekt.
       ...venue,
-      category:         mappeKategorie(rawKatText),
+      category:         guessCategory(categoryText),
       tags:             tags,
       price:            preis,
       priceNumeric:     priceNumeric,
       organizer:        organizer,
-      minAge:           evt.minAge || evt.mindestalter || null,
-      shortDescription: shortDesc,
-      descriptionHtml:  descHtml,
-      description:      descText,
-      imageUrl:         cleanImgUrl,
+      minAge:           record.minAge || record.mindestalter || null,
+      shortDescription: shortDescription,
+      descriptionHtml:  descriptionHtml,
+      description:      description,
+      imageUrl:         imageUrl,
       url:              eventUrl,
       presaleLink:      presaleLink,
       cancelled:        isCancelled
     };
   });
 
-  if (mode === 'bookmarks') return gemappt;
-  return gemappt.filter(function (evt) {
-    if (evt.cancelled) return false;
-    if (mode === 'map') return evt.hasOwnCoords;
+  if (mode === 'bookmarks') return events;
+  return events.filter(function (record) {
+    if (record.cancelled) return false;
+    if (mode === 'map') return record.hasOwnCoords;
 
     // Bounding-Box BL/BS: Events ausserhalb der Region herausfiltern
-    if (evt.hasOwnCoords && evt.distanceKm !== null) {
-      if (!isInsideBlBsBbox(evt.lat, evt.lng)) return false;
+    if (record.hasOwnCoords && record.distanceKm !== null) {
+      if (!isInsideBlBsBbox(record.lat, record.lng)) return false;
       // Die bestehende Eventfrog-Suche toleriert 25 % Abweichung beim Nachfiltern.
-      return evt.distanceKm <= radius * 1.25;
+      return record.distanceKm <= radius * 1.25;
     }
     return true;
   });

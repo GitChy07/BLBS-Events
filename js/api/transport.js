@@ -31,9 +31,9 @@ export function fetchTransportConnections(fromLocation, toLocation) {
       const verbindungen = antwort?.connections || [];
       const rows = verbindungen.map(function (conn) {
         return {
-          abfahrt:  formatZeit(conn.from?.departure),
-          ankunft:  formatZeit(conn.to?.arrival),
-          dauer:    formatDauer(conn.duration),
+          abfahrt:  formatTime(conn.from?.departure),
+          ankunft:  formatTime(conn.to?.arrival),
+          dauer:    formatDuration(conn.duration),
           umstiege: typeof conn.transfers === 'number' ? String(conn.transfers) : '–',
           gleis:    conn.from?.platform || '–'
         };
@@ -55,7 +55,7 @@ export function fetchTransportConnections(fromLocation, toLocation) {
   });
 }
 
-function formatZeit(iso) {
+function formatTime(iso) {
   if (!iso) return '–';
   try {
     return new Date(iso).toLocaleTimeString('de-CH', { hour: '2-digit', minute: '2-digit' });
@@ -64,7 +64,7 @@ function formatZeit(iso) {
   }
 }
 
-function formatDauer(dauerStr) {
+function formatDuration(dauerStr) {
   if (!dauerStr) return '–';
   const m = dauerStr.match(/(\d+)d(\d+):(\d+)/);
   if (m) {
