@@ -39,8 +39,8 @@ export function normalizeEventUrl(rawUrl) {
 
 // Beide APIs erwarten JJJJ-MM-TT. sv-SE liefert diese Schreibweise,
 // Europe/Zurich bestimmt den Tag, auch kurz nach Schweizer Mitternacht.
-export function todayInZurich() {
-  return new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Zurich' });
+export function todayInZurich(now = new Date()) {
+  return now.toLocaleDateString('sv-SE', { timeZone: 'Europe/Zurich' });
 }
 
 export function parseTimestampMs(isoOrDate) {

@@ -1,14 +1,14 @@
 // ================================================================
-// [C17] Merkliste über Event-IDs
+// [C17] Gemerkte Events unabhängig von den aktuellen Suchtreffern speichern
 // LERNRELEVANZ: HOCH
-// Die ID bleibt beim Sortieren gleich. map erzeugt pro ID einen Eintrag. find
-// sucht das erste passende Event der aktuellen Suche. Fehlt es, bleibt die
-// ID sichtbar.
+// Die ID bleibt beim Sortieren gleich. Zum gemerkten Event gehören auch die
+// Daten für die Detailansicht. Alte Einträge mit nur einer ID laden wir nach.
 // ================================================================
 
-import { applyFiltersAndSort } from './results.js';
+import { loadLegacyBookmarks } from '../api/bookmarks.js';
+import { showEventWithCurrentDistance } from './selection.js';
 import { appState } from './state.js';
-import { saveStateToStorage } from './storage.js';
+import { fillMissingBookmarkDetails, saveStateToStorage } from './storage.js';
 import {
   updateBookmarkBadge,
   updateBookmarkButton,
@@ -21,65 +21,50 @@ import { showAlert } from '../views/status.js';
 export function handleToggleBookmarkByIndex(displayedIndex) {
   const evt = appState.displayedEvents[displayedIndex];
   if (!evt) return;
-  const istJetzt = toggleBookmarkState(evt);
-  updateCardBookmarkState(displayedIndex, istJetzt);
+  toggleBookmarkState(evt);
 }
 
 export function handleToggleCurrentBookmark() {
   if (!appState.currentEvent) return;
-  const istJetzt = toggleBookmarkState(appState.currentEvent);
-  updateBookmarkButton(istJetzt);
-
-  // Beim Zurückwechseln soll das Symbol auf der Karte denselben Stand zeigen.
-  const index = appState.displayedEvents.findIndex(function (event) {
-    return String(event.id) === String(appState.currentEvent.id);
-  });
-  if (index !== -1) updateCardBookmarkState(index, istJetzt);
+  toggleBookmarkState(appState.currentEvent);
 }
 
 export function handleOpenBookmarks() {
-  const items = appState.bookmarks.map(function (id) {
-    const found = appState.events.find(function (e) { return String(e.id) === id; });
-    return {
-      id:    id,
-      title: found ? found.title : 'Event-ID: ' + id,
-      date:  found ? found.date  : '–'
-    };
-  });
-  showBookmarkModal(items, handleRemoveBookmark, handleClearBookmarks);
-}
-
-function handleRemoveBookmark(id) {
-  const idx = appState.bookmarks.indexOf(String(id));
-  if (idx !== -1) {
-    appState.bookmarks.splice(idx, 1);
-    saveStateToStorage(appState);
-    updateBookmarkBadge(appState.bookmarks.length);
-    if (appState.currentEvent && String(appState.currentEvent.id) === String(id)) {
-      updateBookmarkButton(false);
+  if (document.getElementById('bookmarkModal')) return;
+  const pendingIds = new Set(appState.bookmarks
+    .filter(bookmark => !bookmark.title && /^\d{1,19}$/.test(bookmark.id))
+    .map(bookmark => bookmark.id));
+  const updateList = showBookmarkModal(appState.bookmarks, pendingIds, {
+    openItem: function (id) {
+      const event = appState.bookmarks.find(bookmark => bookmark.id === id);
+      if (event?.title) showEventWithCurrentDistance(event);
+    },
+    removeItem: function (id) {
+      appState.bookmarks = appState.bookmarks.filter(bookmark => bookmark.id !== id);
+      saveBookmarks();
+      updateList(appState.bookmarks, pendingIds);
+    },
+    clearItems: function () {
+      appState.bookmarks = [];
+      saveBookmarks();
+      showAlert('<i class="bi bi-trash3 me-2"></i>Alle gemerkten Events wurden entfernt.', 'info');
     }
-    applyFiltersAndSort();
-  }
-  setTimeout(handleOpenBookmarks, 320);
-}
+  });
 
-function handleClearBookmarks() {
-  appState.bookmarks = [];
-  saveStateToStorage(appState);
-  updateBookmarkBadge(0);
-  updateBookmarkButton(false);
-  applyFiltersAndSort();
-  showAlert('<i class="bi bi-trash3 me-2"></i>Alle gemerkten Events wurden entfernt.', 'info');
+  if (pendingIds.size === 0) return;
+  loadLegacyBookmarks([...pendingIds]).then(function (events) {
+    if (fillMissingBookmarkDetails(appState, events)) saveStateToStorage(appState);
+    pendingIds.clear();
+    updateList(appState.bookmarks, pendingIds);
+  });
 }
 
 function toggleBookmarkState(eventObj) {
   const idStr = String(eventObj.id);
-  const idx   = appState.bookmarks.indexOf(idStr);
-  let added   = false;
+  const idx = appState.bookmarks.findIndex(bookmark => bookmark.id === idStr);
 
   if (idx === -1) {
-    appState.bookmarks.push(idStr);
-    added = true;
+    appState.bookmarks.push({ ...eventObj, id: idStr });
     showAlert(
       '<i class="bi bi-bookmark-check me-2"></i>«' + esc(eventObj.title || 'Event') +
       '» wurde zur Merkliste hinzugefügt.',
@@ -94,7 +79,15 @@ function toggleBookmarkState(eventObj) {
     );
   }
 
+  saveBookmarks();
+}
+
+function saveBookmarks() {
   saveStateToStorage(appState);
-  updateBookmarkBadge(appState.bookmarks.length);
-  return added;
+  const ids = new Set(appState.bookmarks.map(bookmark => bookmark.id));
+  updateBookmarkBadge(ids.size);
+  if (appState.currentEvent) updateBookmarkButton(ids.has(String(appState.currentEvent.id)));
+  appState.displayedEvents.forEach(function (event, index) {
+    updateCardBookmarkState(index, ids.has(String(event.id)));
+  });
 }

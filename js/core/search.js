@@ -24,6 +24,7 @@ function updateSearchOptions({ radius, category, eventDate, earliestTime }) {
 export function handleSearchSubmit(query, options) {
   updateSearchOptions(options);
   appState.activeTags = [];
+  appState.currentEvent = null;
 
   resetViews();
   searchLocation(query);
@@ -39,6 +40,7 @@ export function handleAutocompleteSelect(suggestion, options) {
   appState.searchLat     = suggestion.lat;
   appState.searchLng     = suggestion.lon;
   appState.activeTags    = [];
+  appState.currentEvent  = null;
   appState.lastSearchAt  = new Date().toISOString();
 
   saveStateToStorage(appState);

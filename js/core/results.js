@@ -7,7 +7,7 @@
 // ================================================================
 
 import { appState } from './state.js';
-import { saveStateToStorage } from './storage.js';
+import { fillMissingBookmarkDetails, saveStateToStorage } from './storage.js';
 import { computeTagStats, filterEventsByTags, sortEvents } from '../extras/filters.js';
 import { renderEvents } from '../views/cards.js';
 import { updateResultsMeta, renderTagFilters } from '../views/filters.js';
@@ -35,6 +35,7 @@ export function onEventsLoaded(events, source) {
     return verfuegbareTags.has(tag.toLowerCase());
   });
 
+  fillMissingBookmarkDetails(appState, events);
   saveStateToStorage(appState);
 
   showLoading(false);
@@ -53,5 +54,6 @@ export function applyFiltersAndSort() {
 
   renderTagFilters(tagStats, appState.activeTags);
   updateResultsMeta(sorted.length, appState.events.length, appState.sortBy);
-  renderEvents(sorted, appState.bookmarks, appState.activeTags.length > 0);
+  const bookmarkIds = appState.bookmarks.map(bookmark => bookmark.id);
+  renderEvents(sorted, bookmarkIds, appState.activeTags.length > 0, !appState.currentEvent);
 }

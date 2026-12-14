@@ -110,7 +110,7 @@ Die vollständige JSON-Ausgabe der gemeinsamen Prüfung bei Exitcode 0 lautete
 
 - **C3** bleibt wegen der älteren Dokumentationslücken teilweise belegt. Für die nächsten Arbeiten gehören eine konkrete Begründung und der Test zum jeweiligen Commit.
 - **C18** bezieht sich auf den Stand gemäss Projektantrag. Kartenausschnitt, offener Dialog und Detailansicht werden nicht wieder geöffnet. Ohne Netzwerk stehen keine aktuellen Events zur Verfügung. Ohne Speicherfreigabe ist kein dauerhafter Zustand möglich.
-- **Datenqualität.** Basel-Stadt liefert teils nur ein Datum. Bei gesetzter Uhrzeit werden Events ohne bekannte Startzeit ausgeschlossen. Eventfrog erlaubt im lokalen Nachfilter eine Distanzabweichung von 25 %. Die Liste nutzt höchstens die erste Seite je Quelle. Bei einer Merkliste mit IDs ausserhalb der aktuellen Treffer kann nur die ID erscheinen.
+- **Datenqualität.** Basel-Stadt liefert teils nur ein Datum. Bei gesetzter Uhrzeit werden Events ohne bekannte Startzeit ausgeschlossen. Eventfrog erlaubt im lokalen Nachfilter eine Distanzabweichung von 25 %. Die Liste nutzt höchstens die erste Seite je Quelle. Gemerkte Eventdaten bleiben verfügbar. Bei älteren Einträgen mit nur einer ID hängt das Nachladen von den verfügbaren Daten der Anbieter ab.
 - **Betrieb.** Ohne `js/config.js` ist eine 404-Meldung für die optionale Datei möglich. Der Worker funktionierte im Browsertest trotzdem. Für HTML-Beschreibungen verwendet das Projekt weiterhin eine einfache Sperrliste. Sie schützt nicht vollständig vor beliebigem fremdem Markup.
 - **Abgrenzung.** Die öffentliche Git-Historie wurde nicht verändert. Die Einschätzung in [KOMPETENZEN.md](KOMPETENZEN.md) ersetzt weder dein Lernjournal noch die mündliche Beurteilung.
 

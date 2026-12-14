@@ -58,13 +58,12 @@ function readVenue(evt, locationsById, lat, lng, radius) {
   let distanceKm  = null;
 
   if (hasOwnCoords) {
-    distanceKm  = calculateDistance(lat, lng, eventLat, eventLng);
+    if (Number.isFinite(lat) && Number.isFinite(lng)) distanceKm = calculateDistance(lat, lng, eventLat, eventLng);
     distanzWert = distanceKm;
   } else {
     eventLat    = lat;
     eventLng    = lng;
-    distanceKm  = null;
-    distanzWert = 'Im Umkreis (< ' + radius + ' km)';
+    if (radius > 0) distanzWert = 'Im Umkreis (< ' + radius + ' km)';
   }
 
   const locAlias = getI18n(evt.locationAlias);
@@ -123,7 +122,7 @@ function readImageUrl(image) {
   return image?.url || '';
 }
 
-export function normalizeEventfrogEvents(rohdaten, locationsById, lat, lng, radius, forMap) {
+export function normalizeEventfrogEvents(rohdaten, locationsById, lat, lng, radius, mode) {
   const gemappt = rohdaten.map(function (evt, i) {
     const eventTitle = (evt.title && (evt.title.de || evt.title.en)) ||
                        getI18n(evt.title) ||
@@ -189,6 +188,7 @@ export function normalizeEventfrogEvents(rohdaten, locationsById, lat, lng, radi
       startDate: readEventDate(rawBegin),
       endDate: readEventDate(rawEnd),
       startTime:        readEventStartTime(rawBegin, beginTimestamp),
+      endTime:          readEventStartTime(rawEnd, endTimestamp),
       // ... übernimmt alle Ortsfelder in das gemeinsame Eventobjekt.
       ...venue,
       category:         mappeKategorie(rawKatText),
@@ -207,9 +207,10 @@ export function normalizeEventfrogEvents(rohdaten, locationsById, lat, lng, radi
     };
   });
 
+  if (mode === 'bookmarks') return gemappt;
   return gemappt.filter(function (evt) {
     if (evt.cancelled) return false;
-    if (forMap) return evt.hasOwnCoords;
+    if (mode === 'map') return evt.hasOwnCoords;
 
     // Bounding-Box BL/BS: Events ausserhalb der Region herausfiltern
     if (evt.hasOwnCoords && evt.distanceKm !== null) {

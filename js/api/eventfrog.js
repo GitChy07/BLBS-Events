@@ -17,6 +17,8 @@ import { todayInZurich } from '../helpers/format.js';
 import { loadRemainingEventPages } from '../helpers/pagination.js';
 import { showLoading, showAlert, hideAlert } from '../views/status.js';
 
+export const EVENTFROG_EVENTS_URL = 'https://api.eventfrog.net/public/v1/events';
+
 export function fetchEventfrog(search, regionalDone) {
   const { searchLat, searchLng, radius, category, eventDate, earliestTime } = search;
   // Wir behalten die Eingaben dieser Anfrage auch für einen möglichen Fallback.
@@ -30,13 +32,14 @@ export function fetchEventfrog(search, regionalDone) {
     // [C9] Bei späteren Terminen beginnen die ersten 100 Treffer am gewählten Tag.
     from: eventDate || todayInZurich()
   });
-  const targetUrl = 'https://api.eventfrog.net/public/v1/events?' + query.toString();
+  const targetUrl = EVENTFROG_EVENTS_URL + '?' + query.toString();
 
   let wirdWeiterGeladen = false;
   let regionalIncomplete = false;
 
   function verarbeiteEventfrogEvents(rohdaten, locationsById) {
-    const events = normalizeEventfrogEvents(rohdaten, locationsById, searchLat, searchLng, radius, Boolean(regionalDone));
+    const mode = regionalDone ? 'map' : 'list';
+    const events = normalizeEventfrogEvents(rohdaten, locationsById, searchLat, searchLng, radius, mode);
 
     if (regionalDone) {
       regionalDone({ events: events, source: 'Eventfrog', failed: regionalIncomplete });

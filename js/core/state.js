@@ -26,18 +26,24 @@ export const WORKER_PROXY_URL = 'https://blbs-event-proxy.mianizzda.workers.dev/
 export const STORAGE_KEY      = 'blbsEventsState';
 export const SMART_TAG_ORDER  = ['Heute', 'Abends', 'Wochenende', 'Gratis'];
 
+export function defaultFilters() {
+  return {
+    radius: 10,
+    category: 'all',
+    eventDate: '',
+    earliestTime: '',
+    mapFilters: { category: 'all', eventDate: '', earliestTime: '' },
+    sortBy: 'date-asc',
+    activeTags: []
+  };
+}
+
 export const appState = {
+  ...defaultFilters(),
   lastQuery:        '',
   searchLat:        null,
   searchLng:        null,
   locationLabel:    '',
-  radius:           10,
-  category:         'all',
-  eventDate:        '',
-  earliestTime:     '',
-  mapFilters:       { category: 'all', eventDate: '', earliestTime: '' },
-  sortBy:           'date-asc',
-  activeTags:       [],
   lastSearchAt:     null,
   activeDatasource: '',
   events:           [],

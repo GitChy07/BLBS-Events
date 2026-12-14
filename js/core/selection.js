@@ -7,6 +7,7 @@
 // ================================================================
 
 import { fetchTransportConnections } from '../api/transport.js';
+import { calculateDistance } from '../extras/distance.js';
 import { appState } from './state.js';
 import { showEventDetails } from '../views/details.js';
 import { renderTransportMessage } from '../views/transport.js';
@@ -18,9 +19,18 @@ export function handleSelectEvent(displayedIndex) {
   if (evt) showSelectedEvent(evt);
 }
 
+export function showEventWithCurrentDistance(event) {
+  const { searchLat, searchLng } = appState;
+  const hasCoordinates = event.hasOwnCoords !== false &&
+    [searchLat, searchLng, event.lat, event.lng].every(Number.isFinite);
+  const distanceKm = hasCoordinates ? calculateDistance(searchLat, searchLng, event.lat, event.lng) : null;
+  bootstrap.Tab.getOrCreateInstance(document.getElementById('eventsTab')).show();
+  showSelectedEvent({ ...event, distanceKm, distance: distanceKm });
+}
+
 export function showSelectedEvent(evt) {
   appState.currentEvent = evt;
-  const isBookmarked    = appState.bookmarks.indexOf(String(evt.id)) !== -1;
+  const isBookmarked = appState.bookmarks.some(bookmark => bookmark.id === String(evt.id));
 
   showEventDetails(evt, isBookmarked);
 

@@ -8,7 +8,7 @@
 // ================================================================
 
 import { appState } from '../../core/state.js';
-import { saveStateToStorage } from '../../core/storage.js';
+import { fillMissingBookmarkDetails, saveStateToStorage } from '../../core/storage.js';
 import { filterEventsByOptions } from '../filters.js';
 import { loadRegionalEvents } from '../../api/regional.js';
 import { findCanton, closestBoundaryPoint } from './geometry.js';
@@ -82,6 +82,7 @@ async function refreshRegionalEvents() {
       seen.add(key);
       return true;
     });
+    if (fillMissingBookmarkDetails(appState, events)) saveStateToStorage(appState);
   } catch (error) {
     regionalWarning = ' Die Eventdaten konnten nicht geladen werden.';
   } finally {

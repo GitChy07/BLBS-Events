@@ -17,8 +17,9 @@ import { showAlert } from './status.js';
  * @param {Array<Object>} events
  * @param {Array<string>} bookmarks
  * @param {boolean} [hasActiveTagFilter=false]
+ * @param {boolean} [showResults=true]
  */
-export function renderEvents(events, bookmarks, hasActiveTagFilter) {
+export function renderEvents(events, bookmarks, hasActiveTagFilter, showResults = true) {
   const $container  = $('#eventsContainer');
   const bookmarkArr = Array.isArray(bookmarks) ? bookmarks : [];
   $container.empty();
@@ -35,8 +36,8 @@ export function renderEvents(events, bookmarks, hasActiveTagFilter) {
           '</div>' +
         '</div>'
       );
-      $('#resultsSection').removeClass('d-none').show();
-    } else {
+      if (showResults) $('#resultsSection').removeClass('d-none').show();
+    } else if (showResults) {
       showAlert(
         '<i class="bi bi-search me-2"></i>' +
         'Keine Events im gewählten Bereich gefunden. Bitte Radius oder Filter anpassen.',
@@ -168,5 +169,5 @@ export function renderEvents(events, bookmarks, hasActiveTagFilter) {
     $card.delay(Math.min(index, 12) * 45).fadeIn(260);
   });
 
-  $('#resultsSection').removeClass('d-none').hide().fadeIn(250);
+  if (showResults) $('#resultsSection').removeClass('d-none').hide().fadeIn(250);
 }

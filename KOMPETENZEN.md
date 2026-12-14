@@ -65,7 +65,7 @@ flowchart TD
     F --> K["DOM · Tags, Trefferzahl und Karten mit fadeIn"]
     K -->|Details| O["showSelectedEvent → ÖV bei passendem Ziel"]
     O --> U["Tabelle oder Hinweis"]
-    K -->|Merken| W["ID ändern und erneut speichern"]
+    K -->|Merken| W["Eventdaten zur Merkliste hinzufügen oder entfernen"]
     K -->|Tag oder Sortierung| J["Auswahl speichern"]
     J --> F
     Z["Refresh · initApp"] --> Y["localStorage lesen und Formular füllen"]
@@ -80,7 +80,7 @@ flowchart TD
 6. **Ersatzquelle.** Bei Fehlern, leerer Antwort oder fehlenden passenden Treffern lädt [fetchOpenDataBS](js/api/basel.js) aktuelle Termine mit Standort. [normalizeBaselEvents](js/helpers/basel.js) übersetzt `name`, `geo_point_2d` und weitere Felder in dieselbe Form. Hier gilt der eingestellte Radius ohne Zuschlag. Die Liste lädt pro Quelle die erste Seite mit höchstens 100 Datensätzen. Die [Karte](js/extras/map/map.js) holt beide Quellen parallel und lädt Folgeseiten.
 7. **Speichern vor der Anzeige.** [onEventsLoaded](js/core/results.js) übernimmt die Daten und entfernt nicht mehr verfügbare Tags. [saveStateToStorage](js/core/storage.js) speichert unter `blbsEventsState` eine Kopie mit leeren Trefferlisten. Danach folgen Quellenhinweis und `applyFiltersAndSort`. Falls der Speicher gesperrt ist, läuft die Anzeige weiter.
 8. **DOM.** Die [Filter](js/extras/filters.js) prüfen nach der Vorauswahl alle aktiven Tags. Die Sortierung arbeitet auf einer Kopie. `displayedEvents` enthält die sichtbare Reihenfolge. [renderEvents](js/views/cards.js) leert den Container und hängt Karten an. Ein Klick nutzt `data-event-index`. Ein Index ändert sich durch Sortieren, eine Event-ID bleibt dabei gleich.
-9. **Nach der Anzeige.** [showSelectedEvent](js/core/selection.js) öffnet das Detail und startet bei unterschiedlichem Start und Ziel die [ÖV-Anfrage](js/api/transport.js). [toggleBookmarkState](js/core/bookmarks.js) speichert die ID sofort. [Filteraktionen](js/core/filterActions.js) speichern ebenfalls und nutzen die vorhandenen Treffer. Eine Radiusänderung startet dagegen eine neue Anfrage. Beim Refresh führt `initApp` die gespeicherte Suche mit aktuellen Daten aus.
+9. **Nach der Anzeige.** [showSelectedEvent](js/core/selection.js) öffnet das Detail und startet bei unterschiedlichem Start und Ziel die [ÖV-Anfrage](js/api/transport.js). [toggleBookmarkState](js/core/bookmarks.js) speichert die gemerkten Eventdaten und ihre ID sofort. [Filteraktionen](js/core/filterActions.js) speichern ebenfalls und nutzen die vorhandenen Treffer. Eine Radiusänderung startet dagegen eine neue Anfrage. Beim Refresh führt `initApp` die gespeicherte Suche mit aktuellen Daten aus.
 
 ### Wie grenzt die Karte die Treffer ein?
 
@@ -662,14 +662,14 @@ localStorage.setItem(STORAGE_KEY, JSON.stringify(zuSpeichern));
 
 `Object.assign` kopiert die Eigenschaften in ein neues Objekt. Spätere Werte überschreiben die Trefferlisten und das geöffnete Detail in der Kopie. `JSON.stringify` erzeugt den Text für `localStorage.setItem`. Die sichtbaren Treffer bleiben im Arbeitsspeicher.
 
-- **Das muss ich erklären können.** Gespeichert werden unter anderem Suchtext, Koordinaten, Radius, Kategorie, Datum, Uhrzeit, Kartenfilter, Sortierung, Tags und gemerkte IDs. Der Speicher gehört zur Origin. Er kann blockiert oder gelöscht werden. Geheimnisse gehören nicht hinein.
+- **Das muss ich erklären können.** Gespeichert werden unter anderem Suchtext, Koordinaten, Radius, Kategorie, Datum, Uhrzeit, Kartenfilter, Sortierung, Tags und die Daten gemerkter Events. Der Speicher gehört zur Origin. Er kann blockiert oder gelöscht werden. Geheimnisse gehören nicht hinein.
 - **Vertiefung.** Die Kopie ist flach. Verschachtelte Arrays werden zunächst als Referenzen übernommen. Das Serialisieren erzeugt daraus einen unabhängigen Text.
-- **Live zeigen.** Öffne Anwendung → Local Storage → `blbsEventsState`. Merke einen Treffer und sortiere um. Zeige die ID, die Sortierung und die leeren Ergebnislisten.
+- **Live zeigen.** Öffne Anwendung → Local Storage → `blbsEventsState`. Merke einen Treffer und sortiere um. Zeige die Eventdaten unter `bookmarks`, die Sortierung und die leeren Ergebnislisten.
 - **A-Bezug.** A18 erklärt das JSON-Format. A19 unterscheidet lokalen und sitzungsbezogenen Speicher.
 
-**Warum speicherst du IDs statt kompletter Events?**
+**Warum speicherst du die gemerkten Eventdaten?**
 
-Die Liste bleibt klein. Für Details brauche ich die aktuellen Eventdaten. Ist eine ID nicht in den Treffern, zeige ich sie als Ersatz an.
+So kann ich ein gemerktes Event mit Titel, Datum und Details öffnen, auch wenn es in der aktuellen Suche fehlt. Die ID verbindet den gespeicherten Eintrag mit dem Merken-Button in der Trefferliste.
 
 **Was wäre bei sessionStorage anders?**
 
@@ -691,6 +691,8 @@ if (appState.lastQuery && appState.searchLat && appState.searchLng) {
 ```
 
 Beim Start liest die App den gespeicherten Text mit `getItem` und erzeugt mit `JSON.parse` ein Objekt. `Object.assign` übernimmt die Werte, die Eingabefelder und das Badge werden gesetzt. Liegen Ort und Koordinaten vor, startet der Abruf erneut. Nicht mehr verfügbare Tags fallen weg.
+
+Ein Klick auf «BLBS-Events» speichert die Standardfilter für Liste und Karte und lädt die Seite neu. Die App startet mit dem bisherigen Suchort und der Merkliste.
 
 - **Das muss ich erklären können.** Der letzte Stand gemäss Projektantrag umfasst Suche und Merkliste. Die App stellt auch Filter und Sortierung wieder her. Sie lädt aktuelle Events zu gespeicherten Koordinaten. Das offene Detail, eine laufende ÖV-Abfrage und der Kartenausschnitt sind vorübergehend.
 - **Vertiefung.** Fehlendes oder syntaktisch defektes JSON führt zu Standardwerten. Wenn das Netz ausfällt, bleiben Einstellungen verfügbar, aktuelle Treffer können dann nicht geladen werden.

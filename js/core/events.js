@@ -14,14 +14,22 @@ import {
 } from './bookmarks.js';
 import { handleTagToggle, handleResetTags, handleSortChange } from './filterActions.js';
 import { handleSearchSubmit, handleRadiusChange } from './search.js';
-import { handleSelectEvent, showSelectedEvent } from './selection.js';
-import { appState } from './state.js';
+import { handleSelectEvent, showEventWithCurrentDistance } from './selection.js';
+import { appState, defaultFilters } from './state.js';
+import { saveStateToStorage } from './storage.js';
 import { closeAutocomplete, bindAutocomplete } from '../extras/autocomplete.js';
-import { calculateDistance } from '../extras/distance.js';
 import { setRadius, getRadius, getSearchOptions } from '../views/form.js';
 import { hideAlert, showResultsView } from '../views/status.js';
 
 export function bindEvents() {
+  $('#homeLink').on('click', function (event) {
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    Object.assign(appState, defaultFilters());
+    saveStateToStorage(appState);
+    window.location.reload();
+  });
+
   // [C6] Der Callback läuft erst beim Absenden. preventDefault verhindert
   // das Neuladen der ganzen Seite, auch bei Enter im Eingabefeld.
   $('#searchForm').on('submit', function (e) {
@@ -135,7 +143,10 @@ function bindResults() {
   });
 
   // Detail-Ansicht Zurück & Merkliste
-  $('#backToResultsBtn').on('click', showResultsView);
+  $('#backToResultsBtn').on('click', function () {
+    appState.currentEvent = null;
+    showResultsView(appState.events.length > 0);
+  });
 
   $('#bookmarkBtn').on('click', handleOpenBookmarks);
 
@@ -143,11 +154,6 @@ function bindResults() {
 
   // [EXTRA] Auch eine Markierung auf der Landkarte kann ein Detail öffnen.
   $(document).on('blbs:openMapEvent', function (_, event) {
-    const hasSearchLocation = Number.isFinite(appState.searchLat) && Number.isFinite(appState.searchLng);
-    const distanceKm = hasSearchLocation
-      ? calculateDistance(appState.searchLat, appState.searchLng, event.lat, event.lng) : null;
-    bootstrap.Tab.getOrCreateInstance(document.getElementById('eventsTab')).show();
-    // ...event kopiert die Felder. Die neue Distanz überschreibt die Distanz zur Kartenmitte.
-    showSelectedEvent({ ...event, distanceKm, distance: distanceKm });
+    showEventWithCurrentDistance(event);
   });
 }

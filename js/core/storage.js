@@ -28,6 +28,12 @@ export function loadStateFromStorage() {
     if (!roh) return null;
     const saved = JSON.parse(roh);
     if (!saved || !Array.isArray(saved.bookmarks)) return null;
+    // Frühere Versionen haben zu einem gemerkten Event nur die ID gespeichert.
+    saved.bookmarks = saved.bookmarks.map(function (bookmark) {
+      if (typeof bookmark === 'string' || typeof bookmark === 'number') return { id: String(bookmark) };
+      if (bookmark?.id == null) return null;
+      return { ...bookmark, id: String(bookmark.id) };
+    }).filter(bookmark => bookmark?.id);
     if (!Array.isArray(saved.activeTags)) saved.activeTags = [];
     // Ältere Speicherstände enthalten noch keine Datums- oder Kartenfilter.
     // Nur Werte im Format des HTML-Datumsfelds gehen zurück an die APIs.
@@ -42,4 +48,20 @@ export function loadStateFromStorage() {
     console.warn('[BLBS-Events] localStorage-Lesen fehlgeschlagen:', err);
     return null;
   }
+}
+
+export function fillMissingBookmarkDetails(state, events) {
+  if (!state.bookmarks.some(bookmark => !bookmark.title)) return false;
+  const eventsById = new Map(events.map(event => [String(event.id), event]));
+  let changed = false;
+
+  state.bookmarks.forEach(function (bookmark, index) {
+    // Ersatz-IDs aus älteren Suchen bezeichnen nur eine Position in der damaligen Trefferliste.
+    if (bookmark.title || /^(?:ef|bs)-\d+$/.test(bookmark.id)) return;
+    const event = eventsById.get(bookmark.id);
+    if (!event) return;
+    state.bookmarks[index] = { ...event, id: bookmark.id };
+    changed = true;
+  });
+  return changed;
 }

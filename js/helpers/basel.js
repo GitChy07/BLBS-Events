@@ -17,7 +17,7 @@ import {
 } from './format.js';
 import { parseNumericPrice } from './prices.js';
 
-export function normalizeBaselEvents(rohdaten, searchLat, searchLng, radius, forMap) {
+export function normalizeBaselEvents(rohdaten, searchLat, searchLng, radius, mode) {
   const gemappt = [];
 
   rohdaten.forEach(function (eintrag, i) {
@@ -35,9 +35,8 @@ export function normalizeBaselEvents(rohdaten, searchLat, searchLng, radius, for
       eventLng = parseFloat(eintrag.longitude);
     }
 
-    if (!eventLat || !eventLng || isNaN(eventLat) || isNaN(eventLng) || (eventLat === 0 && eventLng === 0)) {
-      return;
-    }
+    const hasOwnCoords = Boolean(eventLat && eventLng) && Number.isFinite(eventLat) && Number.isFinite(eventLng);
+    if (!hasOwnCoords && mode !== 'bookmarks') return;
 
     const titel = (
       eintrag.name ||
@@ -116,7 +115,8 @@ export function normalizeBaselEvents(rohdaten, searchLat, searchLng, radius, for
                eintrag.id ||
                ('bs-' + i);
 
-    const distanz      = calculateDistance(searchLat, searchLng, eventLat, eventLng);
+    const hasSearchLocation = Number.isFinite(searchLat) && Number.isFinite(searchLng);
+    const distanz      = hasOwnCoords && hasSearchLocation ? calculateDistance(searchLat, searchLng, eventLat, eventLng) : null;
     const preisText    = eintrag.eintrittspreise || eintrag.eintrittspreis || 'k. A.';
     const priceNumeric = parseNumericPrice(preisText, false);
 
@@ -140,12 +140,14 @@ export function normalizeBaselEvents(rohdaten, searchLat, searchLng, radius, for
       startDate: readEventDate(rawBegin),
       endDate: readEventDate(rawEnd),
       startTime:       readEventStartTime(rawBegin, beginTimestamp),
+      endTime:         readEventStartTime(rawEnd, endTimestamp),
       location:        ortText,
       locationName:    ortName,
       venueName:       ortName || ortText,
       transportTarget: [strasse, 'Basel'].filter(Boolean).join(', ') || ortName,
       lat:             eventLat,
       lng:             eventLng,
+      hasOwnCoords:    hasOwnCoords,
       category:        kategorieMapped,
       tags:            tags,
       price:           preisText,
@@ -158,12 +160,13 @@ export function normalizeBaselEvents(rohdaten, searchLat, searchLng, radius, for
     });
   });
 
+  if (mode === 'bookmarks') return gemappt;
   // Ein mehrtägiger Anlass kann pro Tag eine eigene Zeile haben.
   // Die Karte zeigt ihn einmal und behält alle Termine für den Datumsfilter.
   const uniqueEvents = new Map();
   for (const event of gemappt) {
     let key = event.title + '|' + event.location;
-    if (forMap) key += '|' + event.beginTimestamp;
+    if (mode === 'map') key += '|' + event.beginTimestamp;
     key = key.toLowerCase().trim();
 
     const existing = uniqueEvents.get(key);
@@ -175,7 +178,7 @@ export function normalizeBaselEvents(rohdaten, searchLat, searchLng, radius, for
   }
 
   return Array.from(uniqueEvents.values()).filter(function (evt) {
-    if (forMap) return true;
+    if (mode === 'map') return true;
     if (!isInsideBlBsBbox(evt.lat, evt.lng)) return false;
     return evt.distanceKm <= radius;
   });

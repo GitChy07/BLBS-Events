@@ -81,11 +81,11 @@ export function resetViews() {
 /**
  * Wechselt zurück von der Detail- zur Ergebnisliste.
  */
-export function showResultsView() {
+export function showResultsView(hasResults) {
   $('#detailSection').slideUp(300, function () {
     $(this).addClass('d-none').css('display', '');
   });
-  $('#resultsSection').removeClass('d-none').hide().fadeIn(400);
+  if (hasResults) $('#resultsSection').removeClass('d-none').hide().fadeIn(400);
 }
 
 /**

@@ -112,6 +112,7 @@ export function showEventDetails(eventObj, isBookmarked) {
   $('#resultsSection').fadeOut(200, function () {
     $(this).addClass('d-none').css('display', '');
     $('#detailSection').removeClass('d-none').hide().slideDown(300);
+    document.getElementById('detailTitle').focus({ preventScroll: true });
     $('html, body').animate({ scrollTop: $('#detailSection').offset().top - 80 }, 400);
   });
 }
