@@ -1,19 +1,18 @@
-// ================================================================
-// [EXTRA] [C9] [C10] Beide Eventquellen für die Karte
-// LERNRELEVANZ: NIEDRIG
-// Ein Promise steht für ein späteres Ergebnis. resolve ist die Rückruffunktion
-// für die fertigen Daten. Die Karte lädt die ganze Region ohne Filter.
-// resolve => … ist eine Pfeilfunktion mit einem Parameter. Sie startet
-// jeweils eine Anfrage. Promise.all wartet auf beide Rückmeldungen.
-// ================================================================
+// [C9] [C10] Die Karte lädt beide Eventquellen parallel für die ganze Region.
+import { loadBaselEvents } from './basel.js';
+import { loadEventfrogEvents } from './eventfrog.js';
 
-import { fetchOpenDataBS } from './basel.js';
-import { fetchEventfrog } from './eventfrog.js';
-
-export function loadRegionalEvents() {
+export async function loadRegionalEvents() {
   const region = { searchLat: 47.47, searchLng: 7.64, radius: 32 };
-  return Promise.all([
-    new Promise(resolve => fetchEventfrog(region, resolve)),
-    new Promise(resolve => fetchOpenDataBS(region, resolve))
+  const sources = ['Eventfrog', 'Open Data Basel-Stadt'];
+  const responses = await Promise.allSettled([
+    loadEventfrogEvents(region, true),
+    loadBaselEvents(region, true)
   ]);
+
+  return responses.map(function (response, index) {
+    const source = sources[index];
+    if (response.status === 'rejected') return { source, events: [], failed: true };
+    return { source, events: response.value.events, failed: response.value.incomplete };
+  });
 }

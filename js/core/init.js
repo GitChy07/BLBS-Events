@@ -7,11 +7,11 @@
 // Befüllen des Formulars fragen wir die Events neu ab.
 // ================================================================
 
-import { fetchEventfrog } from '../api/eventfrog.js';
 import { bindEvents } from './events.js';
+import { loadSearchEvents } from './search.js';
 import { appState } from './state.js';
 import { loadStateFromStorage } from './storage.js';
-import { initMapFilters } from '../extras/map/map.js';
+import { bindMap } from '../extras/map/map.js';
 import { normalizeStartTime, todayInZurich } from '../helpers/format.js';
 import { updateBookmarkBadge } from '../views/bookmarks.js';
 import { clampRadius, setFormValues } from '../views/form.js';
@@ -39,7 +39,7 @@ function initApp() {
   if (appState.mapFilters.eventDate < today) appState.mapFilters.eventDate = '';
 
   bindEvents();
-  initMapFilters();
+  bindMap();
   setFormValues({
     query: appState.lastQuery,
     radius: appState.radius,
@@ -50,8 +50,8 @@ function initApp() {
   });
   updateBookmarkBadge(appState.bookmarks.length);
 
-  // [C18] Gleicher Ort, aktuelle Events. onEventsLoaded prüft alte Tags.
+  // [C18] Gleicher Ort, aktuelle Events.
   if (appState.lastQuery && appState.searchLat && appState.searchLng) {
-    fetchEventfrog(appState);
+    loadSearchEvents();
   }
 }

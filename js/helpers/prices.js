@@ -6,7 +6,7 @@
 // Preis ist etwas anderes als gratis.
 // ================================================================
 
-import { getI18n } from './format.js';
+import { readTranslatedText } from './format.js';
 
 /**
  * Parst einen Preis in eine sortierbare Zahl (0 = gratis, Betrag = Zahl, null = unbekannt).
@@ -28,7 +28,7 @@ export function parseNumericPrice(raw, isFreeFlag) {
     if (objNum !== undefined && objNum !== null && Number.isFinite(Number(objNum))) {
       return Number(objNum);
     }
-    raw = getI18n(raw);
+    raw = readTranslatedText(raw);
   }
 
   const str = String(raw).trim();
@@ -63,7 +63,7 @@ export function formatEventfrogPrice(evt, priceNumeric) {
       const n = Number(numVal);
       return n === 0 ? 'Kostenlos' : 'ab ' + curr + ' ' + n.toFixed(2);
     }
-    return getI18n(raw) || 'k. A.';
+    return readTranslatedText(raw) || 'k. A.';
   }
 
   return String(raw).trim() || 'k. A.';

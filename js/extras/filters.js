@@ -42,31 +42,30 @@ export function filterEventsByOptions(events, { category, eventDate, earliestTim
  * @param {Array<Object>} events
  * @returns {Array<{tag: string, count: number}>}
  */
-export function computeTagStats(events) {
+export function countTags(events) {
   const counts = new Map();
 
-  (events || []).forEach(function (evt) {
+  for (const event of events || []) {
     const seenInEvent = new Set();
-    (evt.tags || []).forEach(function (tag) {
-      const clean = String(tag || '').trim();
-      const key   = clean.toLowerCase();
-      if (!clean || seenInEvent.has(key)) return;
+    for (const tag of event.tags || []) {
+      const label = String(tag || '').trim();
+      const key = label.toLowerCase();
+      if (!label || seenInEvent.has(key)) continue;
       seenInEvent.add(key);
 
-      if (counts.has(key)) {
-        counts.get(key).count += 1;
-      } else {
-        counts.set(key, { tag: clean, count: 1 });
-      }
-    });
-  });
+      if (!counts.has(key)) counts.set(key, { tag: label, count: 0 });
+      counts.get(key).count++;
+    }
+  }
 
   return Array.from(counts.values()).sort(function (a, b) {
-    const aSmartIdx = SMART_TAG_ORDER.indexOf(a.tag);
-    const bSmartIdx = SMART_TAG_ORDER.indexOf(b.tag);
-    if (aSmartIdx !== -1 && bSmartIdx !== -1) return aSmartIdx - bSmartIdx;
-    if (aSmartIdx !== -1) return -1;
-    if (bSmartIdx !== -1) return 1;
+    const priorityA = SMART_TAG_ORDER.indexOf(a.tag);
+    const priorityB = SMART_TAG_ORDER.indexOf(b.tag);
+    if (priorityA !== priorityB) {
+      if (priorityA === -1) return 1;
+      if (priorityB === -1) return -1;
+      return priorityA - priorityB;
+    }
     if (b.count !== a.count) return b.count - a.count;
     return a.tag.localeCompare(b.tag, 'de-CH', { sensitivity: 'base' });
   });
@@ -84,12 +83,10 @@ export function filterEventsByTags(events, activeTags) {
     return events.slice();
   }
 
-  const requiredLower = activeTags.map(function (t) { return t.toLowerCase(); });
-  return events.filter(function (evt) {
-    const evtTagsLower = (evt.tags || []).map(function (t) { return t.toLowerCase(); });
-    return requiredLower.every(function (req) {
-      return evtTagsLower.indexOf(req) !== -1;
-    });
+  const wantedTags = activeTags.map(tag => tag.toLowerCase());
+  return events.filter(function (event) {
+    const eventTags = (event.tags || []).map(tag => tag.toLowerCase());
+    return wantedTags.every(tag => eventTags.includes(tag));
   });
 }
 
@@ -101,7 +98,7 @@ export function filterEventsByTags(events, activeTags) {
  * @param {boolean} descending
  * @returns {number}
  */
-function compareNullableNumbers(aVal, bVal, descending) {
+function compareNumbers(aVal, bVal, descending) {
   const aValid = typeof aVal === 'number' && Number.isFinite(aVal);
   const bValid = typeof bVal === 'number' && Number.isFinite(bVal);
 
@@ -111,65 +108,42 @@ function compareNullableNumbers(aVal, bVal, descending) {
   return descending ? (bVal - aVal) : (aVal - bVal);
 }
 
-/**
- * Sortiert ein Event-Array anhand aller 9 unterstützten Sortiermodi.
- *
- * @param {Array<Object>} events
- * @param {string} sortBy
- * @returns {Array<Object>}
- */
+const NUMBER_SORTS = new Map([
+  ['date-asc', { field: 'beginTimestamp', descending: false }],
+  ['date-desc', { field: 'beginTimestamp', descending: true }],
+  ['distance-asc', { field: 'distanceKm', descending: false }],
+  ['distance-desc', { field: 'distanceKm', descending: true }],
+  ['price-asc', { field: 'priceNumeric', descending: false }],
+  ['price-desc', { field: 'priceNumeric', descending: true }]
+]);
+
+function compareText(first, second) {
+  return String(first || '').localeCompare(String(second || ''), 'de-CH', { sensitivity: 'base' });
+}
+
+function compareByOrder(a, b, sortBy) {
+  if (sortBy === 'title-asc') return compareText(a.title, b.title);
+  if (sortBy === 'title-desc') return compareText(b.title, a.title);
+  if (sortBy === 'venue-asc') {
+    const firstVenue = String(a.venueName || '').trim();
+    const secondVenue = String(b.venueName || '').trim();
+    if (!firstVenue && !secondVenue) return 0;
+    if (!firstVenue) return 1;
+    if (!secondVenue) return -1;
+    return compareText(firstVenue, secondVenue);
+  }
+
+  const { field, descending } = NUMBER_SORTS.get(sortBy) || NUMBER_SORTS.get('date-asc');
+  return compareNumbers(a[field], b[field], descending);
+}
+
 export function sortEvents(events, sortBy) {
-  const copy = events.slice();
+  return events.slice().sort(function (a, b) {
+    const order = compareByOrder(a, b, sortBy);
+    if (order !== 0) return order;
 
-  copy.sort(function (a, b) {
-    let cmp = 0;
-
-    switch (sortBy) {
-      case 'date-desc':
-        cmp = compareNullableNumbers(a.beginTimestamp, b.beginTimestamp, true);
-        break;
-      case 'distance-asc':
-        cmp = compareNullableNumbers(a.distanceKm, b.distanceKm, false);
-        break;
-      case 'distance-desc':
-        cmp = compareNullableNumbers(a.distanceKm, b.distanceKm, true);
-        break;
-      case 'price-asc':
-        cmp = compareNullableNumbers(a.priceNumeric, b.priceNumeric, false);
-        break;
-      case 'price-desc':
-        cmp = compareNullableNumbers(a.priceNumeric, b.priceNumeric, true);
-        break;
-      case 'title-asc':
-        cmp = String(a.title || '').localeCompare(String(b.title || ''), 'de-CH', { sensitivity: 'base' });
-        break;
-      case 'title-desc':
-        cmp = String(b.title || '').localeCompare(String(a.title || ''), 'de-CH', { sensitivity: 'base' });
-        break;
-      case 'venue-asc': {
-        const aVenue = String(a.venueName || '').trim();
-        const bVenue = String(b.venueName || '').trim();
-        if (!aVenue && !bVenue) cmp = 0;
-        else if (!aVenue) cmp = 1;
-        else if (!bVenue) cmp = -1;
-        else cmp = aVenue.localeCompare(bVenue, 'de-CH', { sensitivity: 'base' });
-        break;
-      }
-      case 'date-asc':
-      default:
-        cmp = compareNullableNumbers(a.beginTimestamp, b.beginTimestamp, false);
-        break;
-    }
-
-    // Stabiler Tie-Breaker über Distanz, dann Titel
-    if (cmp === 0) {
-      cmp = compareNullableNumbers(a.distanceKm, b.distanceKm, false);
-    }
-    if (cmp === 0) {
-      cmp = String(a.title || '').localeCompare(String(b.title || ''), 'de-CH', { sensitivity: 'base' });
-    }
-    return cmp;
+    // Bei Gleichstand entscheidet zuerst die Distanz und danach der Titel.
+    const distanceOrder = compareNumbers(a.distanceKm, b.distanceKm, false);
+    return distanceOrder || compareText(a.title, b.title);
   });
-
-  return copy;
 }

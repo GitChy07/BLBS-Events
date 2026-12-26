@@ -7,24 +7,27 @@
 // Index, Enter übernimmt die Koordinaten.
 // ================================================================
 
-import { requestLocations } from '../api/geoadmin.js';
-import { handleAutocompleteSelect } from '../core/search.js';
-import { esc } from '../views/content.js';
+import { readLocations, requestLocations } from '../api/geoadmin.js';
+import { searchFromSuggestion } from '../core/search.js';
+import { escapeHtml } from '../views/content.js';
 import { getSearchOptions } from '../views/form.js';
 
-let autocompleteXhr = null;
-let autocompleteTimer = null;
+let suggestionRequest = null;
+let typingTimer = null;
 let currentSuggestions = [];
-let activeSuggestionIdx = -1;
+let selectedIndex = -1;
 
-function fetchAutocompleteLocations(query) {
-  autocompleteXhr = requestLocations(query, function (locations) {
+function loadSuggestions(query) {
+  suggestionRequest = requestLocations(query);
+  suggestionRequest.done(function (response) {
+    const locations = readLocations(response);
     if (locations.length === 0) {
       $('#suggestionHint').text('Keine Ortsvorschläge in BL oder BS.').removeClass('d-none');
       return;
     }
-    renderAutocompleteSuggestions(locations);
-  }, function (xhr, status) {
+    showSuggestions(locations);
+  });
+  suggestionRequest.fail(function (request, status) {
     if (status === 'abort') return;
     $('#suggestionHint').text('Ortsvorschläge zurzeit nicht verfügbar.').removeClass('d-none');
   });
@@ -34,13 +37,13 @@ function fetchAutocompleteLocations(query) {
  * Schliesst das Autocomplete-Dropdown und setzt aktive Markierung zurück.
  */
 export function closeAutocomplete() {
-  clearTimeout(autocompleteTimer);
-  if (autocompleteXhr && autocompleteXhr.readyState !== 4) {
-    autocompleteXhr.abort();
+  clearTimeout(typingTimer);
+  if (suggestionRequest && suggestionRequest.readyState !== 4) {
+    suggestionRequest.abort();
   }
   $('#suggestionHint').empty().addClass('d-none');
   currentSuggestions  = [];
-  activeSuggestionIdx = -1;
+  selectedIndex = -1;
   $('#locationAutocomplete').addClass('d-none').empty();
   $('#locationInput').attr('aria-expanded', 'false');
 }
@@ -48,19 +51,19 @@ export function closeAutocomplete() {
 /**
  * Markiert einen Eintrag im Dropdown für Tastaturnavigation (ArrowUp/ArrowDown).
  *
- * @param {number} idx
+ * @param {number} index
  */
-function highlightSuggestion(idx) {
+function highlightSuggestion(index) {
   const $items = $('#locationAutocomplete .autocomplete-item');
   $items.removeClass('active').attr('aria-selected', 'false');
 
-  if (idx < 0 || idx >= $items.length) {
-    activeSuggestionIdx = -1;
+  if (index < 0 || index >= $items.length) {
+    selectedIndex = -1;
     return;
   }
 
-  activeSuggestionIdx = idx;
-  const $active = $items.eq(idx);
+  selectedIndex = index;
+  const $active = $items.eq(index);
   $active.addClass('active').attr('aria-selected', 'true');
 
   // Bei längerer Liste in den sichtbaren Bereich scrollen
@@ -73,17 +76,17 @@ function highlightSuggestion(idx) {
 /**
  * Wählt einen Vorschlag aus dem Dropdown aus und informiert die Suchlogik.
  *
- * @param {number} idx
+ * @param {number} index
  */
-function selectSuggestion(idx) {
-  const item = currentSuggestions[idx];
+function selectSuggestion(index) {
+  const item = currentSuggestions[index];
   if (!item) return;
 
   $('#locationInput').val(item.label).removeClass('is-invalid');
   closeAutocomplete();
 
   if (!document.getElementById('eventDate').reportValidity()) return;
-  handleAutocompleteSelect(item, getSearchOptions());
+  searchFromSuggestion(item, getSearchOptions());
 }
 
 /**
@@ -91,10 +94,10 @@ function selectSuggestion(idx) {
  *
  * @param {Array<Object>} suggestions
  */
-function renderAutocompleteSuggestions(suggestions) {
+function showSuggestions(suggestions) {
   const $list = $('#locationAutocomplete');
   $list.empty();
-  activeSuggestionIdx = -1;
+  selectedIndex = -1;
 
   if (!Array.isArray(suggestions) || suggestions.length === 0) {
     closeAutocomplete();
@@ -103,22 +106,22 @@ function renderAutocompleteSuggestions(suggestions) {
 
   currentSuggestions = suggestions;
 
-  suggestions.forEach(function (item, idx) {
-    const istRegion = item.kanton === 'BL' || item.kanton === 'BS';
+  suggestions.forEach(function (item, index) {
+    const isInRegion = item.kanton === 'BL' || item.kanton === 'BS';
     const kantonBadge = item.kanton
-      ? '<span class="badge ' + (istRegion ? 'bg-primary' : 'bg-secondary') + ' ms-2">' + esc(item.kanton) + '</span>'
+      ? '<span class="badge ' + (isInRegion ? 'bg-primary' : 'bg-secondary') + ' ms-2">' + escapeHtml(item.kanton) + '</span>'
       : '';
     const originLabel = item.origin === 'zipcode' ? 'PLZ' : 'Gemeinde';
 
     const $li = $(
       '<li class="list-group-item list-group-item-action autocomplete-item d-flex justify-content-between align-items-center py-2 px-3" ' +
-           'role="option" aria-selected="false" data-index="' + idx + '">' +
+           'role="option" aria-selected="false" data-index="' + index + '">' +
         '<div class="me-2 text-truncate">' +
-          '<i class="bi bi-geo-alt-fill me-2 ' + (istRegion ? 'text-primary' : 'text-muted') + '"></i>' +
-          '<span class="fw-medium">' + esc(item.label) + '</span>' +
+          '<i class="bi bi-geo-alt-fill me-2 ' + (isInRegion ? 'text-primary' : 'text-muted') + '"></i>' +
+          '<span class="fw-medium">' + escapeHtml(item.label) + '</span>' +
         '</div>' +
         '<div class="d-flex align-items-center flex-shrink-0">' +
-          '<small class="text-muted">' + esc(originLabel) + '</small>' +
+          '<small class="text-muted">' + escapeHtml(originLabel) + '</small>' +
           kantonBadge +
         '</div>' +
       '</li>'
@@ -140,8 +143,8 @@ export function bindAutocomplete() {
     closeAutocomplete();
     if (val.length < 2) return;
 
-    autocompleteTimer = setTimeout(function () {
-      fetchAutocompleteLocations(val);
+    typingTimer = setTimeout(function () {
+      loadSuggestions(val);
     }, 250);
   });
 
@@ -152,15 +155,15 @@ export function bindAutocomplete() {
 
     if (e.key === 'ArrowDown') {
       e.preventDefault();
-      const nextIdx = activeSuggestionIdx < currentSuggestions.length - 1 ? activeSuggestionIdx + 1 : 0;
-      highlightSuggestion(nextIdx);
+      const nextIndex = selectedIndex < currentSuggestions.length - 1 ? selectedIndex + 1 : 0;
+      highlightSuggestion(nextIndex);
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
-      const prevIdx = activeSuggestionIdx > 0 ? activeSuggestionIdx - 1 : currentSuggestions.length - 1;
-      highlightSuggestion(prevIdx);
-    } else if (e.key === 'Enter' && activeSuggestionIdx >= 0) {
+      const previousIndex = selectedIndex > 0 ? selectedIndex - 1 : currentSuggestions.length - 1;
+      highlightSuggestion(previousIndex);
+    } else if (e.key === 'Enter' && selectedIndex >= 0) {
       e.preventDefault();
-      selectSuggestion(activeSuggestionIdx);
+      selectSuggestion(selectedIndex);
     } else if (e.key === 'Escape') {
       e.preventDefault();
       closeAutocomplete();
@@ -169,8 +172,8 @@ export function bindAutocomplete() {
 
   // Klick auf Autocomplete-Eintrag & Klick ausserhalb zum Schliessen
   $('#locationAutocomplete').on('click', '.autocomplete-item', function () {
-    const idx = parseInt($(this).data('index'), 10);
-    selectSuggestion(idx);
+    const index = parseInt($(this).data('index'), 10);
+    selectSuggestion(index);
   });
 
   $(document).on('click', function (e) {

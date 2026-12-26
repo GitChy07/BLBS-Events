@@ -6,7 +6,7 @@
 // behandelt.
 // ================================================================
 
-import { esc } from './content.js';
+import { escapeHtml } from './content.js';
 
 const SORT_LABELS = {
   'date-asc':      'Datum: Nächste zuerst',
@@ -63,8 +63,8 @@ export function renderTagFilters(tagStats, activeTags) {
       '<button type="button" class="btn btn-sm tag-chip-btn ' +
         (isActive ? 'btn-primary active' : 'btn-outline-secondary bg-white') + '" ' +
         'aria-pressed="' + (isActive ? 'true' : 'false') + '" ' +
-        'data-tag="' + esc(entry.tag) + '">' +
-        '<span>' + esc(entry.tag) + '</span>' +
+        'data-tag="' + escapeHtml(entry.tag) + '">' +
+        '<span>' + escapeHtml(entry.tag) + '</span>' +
         '<span class="badge tag-count-badge ' + (isActive ? 'bg-light text-primary' : 'bg-secondary-subtle text-dark') + '">' +
           entry.count +
         '</span>' +
